@@ -3,6 +3,12 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [1.16.0](https://github.com/swagger-api/apidom/compare/v1.15.0...v1.16.0) (2026-11-30)
+
+### Features
+
+- **ls:** convert JSON Schema to OAS 3.0 when dereferencing ([#5323](https://github.com/swagger-api/apidom/issues/5323)) ([78cfa98](https://github.com/swagger-api/apidom/commit/78cfa989abfb5353c0076d45959aa66d5b4c9c35))
+
 # [1.15.0](https://github.com/swagger-api/apidom/compare/v1.14.0...v1.15.0) (2026-11-26)
 
 **Note:** Version bump only for package @swagger-api/apidom-ls

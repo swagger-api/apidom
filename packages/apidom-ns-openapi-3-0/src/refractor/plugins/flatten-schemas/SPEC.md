@@ -15,7 +15,8 @@ depends-on: [apidom-core]
 
 - It runs once, when the root element (`SwaggerElement`, `OpenApi3_xElement`) is left. Refracting a fragment changes nothing.
 - What is extracted, and the names (`title`, else `inline_response_<code>`, `<path>_body`, `<parameter name>`, `<Parent>_<property>`, `<Model>_inner`, with `_<n>` added on collision), follow swagger-parser: the v3 module for OAS 3.x, the 1.x module for OAS 2.0. Operations are read in swagger-core's order. That order decides the collision suffixes. Only the operations under `paths` and the component schemas / definitions are walked.
-- Existing references are never resolved or followed. Structurally identical extracted schemas (same `toValue`) share one definition unless `skipMatches` is set.
+- Existing references are never resolved or followed. Structurally identical extracted schemas (same `toValue`) share one definition unless `skipMatches` is set. As in swagger-parser, a schema's signature is taken when it is extracted.
+- Cyclic schemas, as left by dereferencing circular references, are flattened into a serializable document. A schema reached again is not extracted a second time; it becomes a `$ref` to its first extraction. Dereferencing transcludes a shallow copy that shares its members with the referenced schema, so a copy and its origin count as the same schema. Signatures write a cycle as the distance to the element it returns to, so identical cyclic schemas still match.
 - Internal references (`$ref`, and in OAS 3 `discriminator.mapping`) that pointed at or into a moved schema are rewritten to its new location. This also covers a schema dropped in favour of an identical one.
 
 ## Decisions

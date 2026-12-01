@@ -194,3 +194,62 @@ export const trackReferences = (
     },
   };
 };
+
+/**
+ * `JSON.stringify(toValue(schema))`, except that a cycle (left by dereferencing circular
+ * references) is written as the distance to the element it returns to, so identical cyclic
+ * schemas still match.
+ */
+export const signature = (schema: Element): string => {
+  const ancestors: Element[] = [];
+  const walk = (element: Element): unknown => {
+    const cycle = ancestors.lastIndexOf(element);
+    if (cycle !== -1) return { $cycle: ancestors.length - cycle };
+    if (isObjectElement(element)) {
+      ancestors.push(element);
+      const value = Object.fromEntries(
+        element.content
+          .filter(isMemberElement)
+          .map((member) => [
+            String(toValue(member.key)),
+            member.value === undefined ? null : walk(member.value as Element),
+          ]),
+      );
+      ancestors.pop();
+      return value;
+    }
+    if (isArrayElement(element)) {
+      ancestors.push(element);
+      const value = element.content.map((item) => walk(item as Element));
+      ancestors.pop();
+      return value;
+    }
+    return toValue(element);
+  };
+  return JSON.stringify(walk(schema));
+};
+
+/**
+ * Remembers the extracted schemas. Transcluding a reference (dereferencing) makes a shallow copy
+ * of the referenced schema that shares its members, so a copy and its origin count as one schema:
+ * a circular schema reached again through its origin is not extracted twice.
+ */
+export const createSchemaRegistry = <T>() => {
+  const byFirstMember = new Map<unknown, [ObjectElement, T][]>();
+  const keyOf = (schema: ObjectElement) => (schema.content.length > 0 ? schema.content[0] : schema);
+  const same = (a: ObjectElement, b: ObjectElement) =>
+    a === b ||
+    (a.content.length === b.content.length &&
+      a.content.every((member, i) => member === b.content[i]));
+
+  return {
+    get(schema: ObjectElement): T | undefined {
+      return byFirstMember.get(keyOf(schema))?.find(([known]) => same(known, schema))?.[1];
+    },
+    set(schema: ObjectElement, value: T) {
+      const key = keyOf(schema);
+      if (!byFirstMember.has(key)) byFirstMember.set(key, []);
+      byFirstMember.get(key)!.push([schema, value]);
+    },
+  };
+};

@@ -9,7 +9,7 @@ import {
   toValue,
 } from '@swagger-api/apidom-core';
 
-import { trackReferences, toFragment } from './pointers.ts';
+import { createSchemaRegistry, signature, trackReferences, toFragment } from './pointers.ts';
 
 /**
  * Options of the flatten transformation.
@@ -148,14 +148,6 @@ const pathBody = (pathname: string) => {
   return `${body}body`;
 };
 
-const signature = (schema: Schema): string | undefined => {
-  try {
-    return JSON.stringify(toValue(schema));
-  } catch {
-    return undefined; // cyclic
-  }
-};
-
 /**
  * Moves inline schemas of an OpenAPI 3.x document to `components/schemas` and replaces them with
  * references, following swagger-parser's `InlineModelResolver` (`ParseOptions.setFlatten(true)`).
@@ -213,19 +205,19 @@ const flattenSchemas = (
   const resolveModelName = (schema: Schema, key: string) =>
     uniqueName(getString(schema, 'title') ?? key);
 
-  const matchGenerated = (schema: Schema): string | undefined => {
-    if (skipMatches) return undefined;
-    const key = signature(schema);
-    return key === undefined ? undefined : generated.get(key);
-  };
+  const matchGenerated = (schema: Schema): string | undefined =>
+    skipMatches ? undefined : generated.get(signature(schema));
 
-  const addGenerated = (name: string, schema: Schema) => {
-    const key = signature(schema);
-    if (key !== undefined) generated.set(key, name);
-  };
+  const extracted = createSchemaRegistry<string>();
 
-  const addSchema = (name: string, schema: Schema) => {
+  /** Adds an extracted schema to `components/schemas` and returns the name it is stored under. */
+  const store = (name: string, schema: Schema): string => {
+    const known = extracted.get(schema);
+    if (known !== undefined) return known;
+    generated.set(signature(schema), name);
     ensureSchemas().set(name, schema);
+    extracted.set(schema, name);
+    return name;
   };
 
   /** The inline schema is dropped in favour of an identical, already extracted one. */
@@ -256,15 +248,17 @@ const flattenSchemas = (
     name: string,
     { match, extensions }: { match: boolean; extensions: boolean },
   ): ObjectElement => {
+    const known = extracted.get(schema);
+    if (known !== undefined) {
+      return extensions ? makeRefProperty(known, schema) : makeRef(known);
+    }
     const existing = match ? matchGenerated(schema) : undefined;
     if (existing !== undefined) {
       replacedBy(schema, existing);
       return extensions ? makeRefProperty(existing, schema) : makeRef(existing);
     }
-    const reference = extensions ? makeRefProperty(name, schema) : makeRef(name);
-    addGenerated(name, schema);
-    addSchema(name, schema);
-    return reference;
+    const stored = store(name, schema);
+    return extensions ? makeRefProperty(stored, schema) : makeRef(stored);
   };
 
   const flattenComposedSchema = (schema: Schema, key: string) => {
@@ -282,9 +276,7 @@ const flattenSchemas = (
       if (flattenComposedSchemas) {
         const name = resolveModelName(inline, `${key}${inlineModelName}_${i + 1}`);
         inlineModelName = name;
-        (list as ArrayElement).content[i] = makeRef(name);
-        addGenerated(name, inline);
-        addSchema(name, inline);
+        (list as ArrayElement).content[i] = makeRef(store(name, inline));
       }
     });
   };
@@ -343,15 +335,11 @@ const flattenSchemas = (
       if (hasProperties(model)) {
         flattenProperties(getObject(model, 'properties')!, pathname);
         const name = resolveModelName(model, genericName);
-        (mediaType as ObjectElement).set('schema', makeRef(name));
-        addGenerated(name, model);
-        addSchema(name, model);
+        (mediaType as ObjectElement).set('schema', makeRef(store(name, model)));
       } else if (isComposed(model)) {
         flattenComposedSchema(model, pathname);
         const name = resolveModelName(model, genericName);
-        (mediaType as ObjectElement).set('schema', makeRefProperty(name, model));
-        addGenerated(name, model);
-        addSchema(name, model);
+        (mediaType as ObjectElement).set('schema', makeRefProperty(store(name, model), model));
       } else if (isArray(model)) {
         const inner = items(model);
         if (!isObjectSchema(inner)) return;
@@ -380,15 +368,11 @@ const flattenSchemas = (
         if ((!hasType(model) || typeIncludes(model, 'object')) && hasProperties(model)) {
           flattenProperties(getObject(model, 'properties')!, pathname);
           const name = resolveModelName(model, parameterName);
-          (parameter as ObjectElement).set('schema', makeRef(name));
-          addGenerated(name, model);
-          addSchema(name, model);
+          (parameter as ObjectElement).set('schema', makeRef(store(name, model)));
         }
       } else if (isComposed(model)) {
         const name = resolveModelName(model, parameterName);
-        (parameter as ObjectElement).set('schema', makeRef(name));
-        addGenerated(name, model);
-        addSchema(name, model);
+        (parameter as ObjectElement).set('schema', makeRef(store(name, model)));
       } else if (isArray(model)) {
         const inner = items(model);
         if (!isObjectSchema(inner)) return;

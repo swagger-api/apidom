@@ -1,0 +1,577 @@
+import { expect } from 'chai';
+import dedent from 'dedent';
+import { toValue } from '@swagger-api/apidom-core';
+import { parse } from '@swagger-api/apidom-parser-adapter-yaml-1-2';
+
+import {
+  OpenApi3_1Element,
+  refractorPluginFlattenSchemas,
+  isSchemaElement,
+} from '../../../../src/index.ts';
+import type { RefractorPluginFlattenSchemasOptions } from '../../../../src/index.ts';
+
+const flatten = async (yaml: string, options: RefractorPluginFlattenSchemasOptions = {}) => {
+  const apiDOM = await parse(dedent(yaml));
+  return OpenApi3_1Element.refract(apiDOM.result, {
+    plugins: [refractorPluginFlattenSchemas(options)],
+  }) as OpenApi3_1Element;
+};
+
+describe('refractor', function () {
+  context('plugins', function () {
+    context('flatten-schemas', function () {
+      specify('should flatten the swagger-parser README example', async function () {
+        const openApiElement = await flatten(`
+          openapi: 3.1.0
+          info:
+            version: 1.0.0
+            title: Swagger Petstore
+          paths:
+            /pets:
+              get:
+                responses:
+                  '200':
+                    description: An paged array of pets
+                    headers:
+                      x-next:
+                        schema:
+                          type: string
+                    content:
+                      application/json:
+                        schema:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+                              format: int64
+                            name:
+                              type: string
+        `);
+        const response = toValue(openApiElement).paths['/pets'].get.responses['200'];
+
+        expect(response.content['application/json'].schema).to.deep.equal({
+          $ref: '#/components/schemas/inline_response_200',
+        });
+        expect(response.headers['x-next'].schema).to.deep.equal({ type: 'string' });
+        expect(toValue(openApiElement).components).to.deep.equal({
+          schemas: {
+            inline_response_200: {
+              type: 'object',
+              properties: {
+                id: { type: 'integer', format: 'int64' },
+                name: { type: 'string' },
+              },
+            },
+          },
+        });
+        const ref = openApiElement
+          .get('paths')
+          .get('/pets')
+          .get('get')
+          .get('responses')
+          .get('200')
+          .get('content')
+          .get('application/json')
+          .get('schema');
+        expect(isSchemaElement(ref)).to.be.true;
+      });
+
+      specify(
+        'should name request bodies after the path and properties after their parent',
+        async function () {
+          const openApiElement = await flatten(`
+          openapi: 3.1.0
+          paths:
+            /pets/{petId}/photos.json:
+              post:
+                requestBody:
+                  content:
+                    application/json:
+                      schema:
+                        type: object
+                        properties:
+                          owner:
+                            type: object
+                            properties:
+                              address:
+                                type: object
+                                properties:
+                                  city:
+                                    type: string
+                          caption:
+                            type: string
+        `);
+          const value = toValue(openApiElement);
+
+          expect(
+            value.paths['/pets/{petId}/photos.json'].post.requestBody.content['application/json']
+              .schema,
+          ).to.deep.equal({ $ref: '#/components/schemas/petId_photos_json_body' });
+          expect(value.components.schemas).to.deep.equal({
+            'petspetIdphotos.json_owner_address': {
+              type: 'object',
+              properties: { city: { type: 'string' } },
+            },
+            'petspetIdphotos.json_owner': {
+              type: 'object',
+              properties: {
+                address: { $ref: '#/components/schemas/petspetIdphotos.json_owner_address' },
+              },
+            },
+            petId_photos_json_body: {
+              type: 'object',
+              properties: {
+                owner: { $ref: '#/components/schemas/petspetIdphotos.json_owner' },
+                caption: { type: 'string' },
+              },
+            },
+          });
+        },
+      );
+
+      specify('should prefer title and avoid name collisions', async function () {
+        const openApiElement = await flatten(`
+          openapi: 3.1.0
+          paths:
+            /pets:
+              post:
+                requestBody:
+                  content:
+                    application/json:
+                      schema:
+                        title: New Pet
+                        properties:
+                          name:
+                            type: string
+                responses:
+                  '200':
+                    content:
+                      application/json:
+                        schema:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+          components:
+            schemas:
+              inline_response_200:
+                type: string
+        `);
+        const value = toValue(openApiElement);
+        const operation = value.paths['/pets'].post;
+
+        expect(operation.requestBody.content['application/json'].schema).to.deep.equal({
+          $ref: '#/components/schemas/New%20Pet',
+        });
+        expect(operation.responses['200'].content['application/json'].schema).to.deep.equal({
+          $ref: '#/components/schemas/inline_response_200_1',
+        });
+        expect(Object.keys(value.components.schemas)).to.deep.equal([
+          'inline_response_200',
+          'New Pet',
+          'inline_response_200_1',
+        ]);
+      });
+
+      specify('should flatten array and map responses', async function () {
+        const openApiElement = await flatten(`
+          openapi: 3.1.0
+          paths:
+            /list:
+              get:
+                responses:
+                  '200':
+                    content:
+                      application/json:
+                        schema:
+                          type: array
+                          x-extension: kept
+                          items:
+                            type: object
+                            x-item: copied
+                            properties:
+                              id:
+                                type: integer
+            /map:
+              get:
+                responses:
+                  default:
+                    content:
+                      application/json:
+                        schema:
+                          type: object
+                          additionalProperties:
+                            type: object
+                            properties:
+                              count:
+                                type: integer
+        `);
+        const value = toValue(openApiElement);
+
+        expect(
+          value.paths['/list'].get.responses['200'].content['application/json'].schema,
+        ).to.deep.equal({
+          type: 'array',
+          'x-extension': 'kept',
+          items: { $ref: '#/components/schemas/inline_response_200', 'x-item': 'copied' },
+        });
+        expect(
+          value.paths['/map'].get.responses.default.content['application/json'].schema,
+        ).to.deep.equal({
+          type: 'object',
+          additionalProperties: { $ref: '#/components/schemas/inline_response_mapdefault' },
+        });
+        expect(value.components.schemas).to.deep.equal({
+          inline_response_200: {
+            type: 'object',
+            'x-item': 'copied',
+            properties: { id: { type: 'integer' } },
+          },
+          inline_response_mapdefault: {
+            type: 'object',
+            properties: { count: { type: 'integer' } },
+          },
+        });
+      });
+
+      specify('should flatten parameters', async function () {
+        const openApiElement = await flatten(`
+          openapi: 3.1.0
+          paths:
+            /pets:
+              get:
+                parameters:
+                  - name: filter
+                    in: query
+                    schema:
+                      type: object
+                      properties:
+                        tag:
+                          type: string
+                  - name: ids
+                    in: query
+                    schema:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          id:
+                            type: integer
+                  - name: limit
+                    in: query
+                    schema:
+                      type: integer
+        `);
+        const value = toValue(openApiElement);
+        const [filter, ids, limit] = value.paths['/pets'].get.parameters;
+
+        expect(filter.schema).to.deep.equal({ $ref: '#/components/schemas/filter' });
+        expect(ids.schema).to.deep.equal({
+          type: 'array',
+          items: { $ref: '#/components/schemas/ids' },
+        });
+        expect(limit.schema).to.deep.equal({ type: 'integer' });
+        expect(value.components.schemas).to.deep.equal({
+          filter: { type: 'object', properties: { tag: { type: 'string' } } },
+          ids: { type: 'object', properties: { id: { type: 'integer' } } },
+        });
+      });
+
+      specify('should flatten properties of component schemas', async function () {
+        const openApiElement = await flatten(`
+          openapi: 3.1.0
+          components:
+            schemas:
+              Pet:
+                type: object
+                properties:
+                  owner:
+                    type: object
+                    properties:
+                      name:
+                        type: string
+                  tags:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        label:
+                          type: string
+                  labels:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        text:
+                          type: string
+                  category:
+                    $ref: '#/components/schemas/Category'
+              Pets:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: integer
+              Category:
+                type: string
+        `);
+        const { schemas } = toValue(openApiElement).components;
+
+        expect(schemas.Pet.properties).to.deep.equal({
+          owner: { $ref: '#/components/schemas/Pet_owner' },
+          tags: { type: 'array', items: { $ref: '#/components/schemas/Pet_tags' } },
+          labels: {
+            type: 'object',
+            additionalProperties: { $ref: '#/components/schemas/Pet_labels' },
+          },
+          category: { $ref: '#/components/schemas/Category' },
+        });
+        expect(schemas.Pets.items).to.deep.equal({ $ref: '#/components/schemas/Pets_inner' });
+        expect(Object.keys(schemas)).to.deep.equal([
+          'Pet',
+          'Pets',
+          'Category',
+          'Pet_owner',
+          'Pet_tags',
+          'Pet_labels',
+          'Pets_inner',
+        ]);
+      });
+
+      context('given identical inline schemas', function () {
+        const yaml = `
+          openapi: 3.1.0
+          paths:
+            /a:
+              get:
+                responses:
+                  '200':
+                    content:
+                      application/json:
+                        schema:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+            /b:
+              get:
+                responses:
+                  '200':
+                    content:
+                      application/json:
+                        schema:
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+        `;
+
+        specify('should share one schema', async function () {
+          const value = toValue(await flatten(yaml));
+
+          expect(
+            value.paths['/b'].get.responses['200'].content['application/json'].schema,
+          ).to.deep.equal({
+            $ref: '#/components/schemas/inline_response_200',
+          });
+          expect(Object.keys(value.components.schemas)).to.deep.equal(['inline_response_200']);
+        });
+
+        specify('should extract each one with skipMatches', async function () {
+          const value = toValue(await flatten(yaml, { skipMatches: true }));
+
+          expect(
+            value.paths['/b'].get.responses['200'].content['application/json'].schema,
+          ).to.deep.equal({
+            $ref: '#/components/schemas/inline_response_200_1',
+          });
+          expect(Object.keys(value.components.schemas)).to.deep.equal([
+            'inline_response_200',
+            'inline_response_200_1',
+          ]);
+        });
+      });
+
+      context('given composed schemas', function () {
+        const yaml = `
+          openapi: 3.1.0
+          paths:
+            /pets:
+              post:
+                requestBody:
+                  content:
+                    application/json:
+                      schema:
+                        allOf:
+                          - $ref: '#/components/schemas/Pet'
+                          - type: object
+                            properties:
+                              extra:
+                                type: string
+                          - type: object
+                            properties:
+                              more:
+                                type: string
+          components:
+            schemas:
+              Pet:
+                type: object
+        `;
+
+        specify('should keep members inline by default', async function () {
+          const value = toValue(await flatten(yaml));
+
+          expect(
+            value.paths['/pets'].post.requestBody.content['application/json'].schema,
+          ).to.deep.equal({
+            $ref: '#/components/schemas/pets_body',
+          });
+          expect(value.components.schemas.pets_body.allOf[1]).to.deep.equal({
+            type: 'object',
+            properties: { extra: { type: 'string' } },
+          });
+        });
+
+        specify('should extract members with flattenComposedSchemas', async function () {
+          const value = toValue(await flatten(yaml, { flattenComposedSchemas: true }));
+
+          expect(value.components.schemas.pets_body.allOf).to.deep.equal([
+            { $ref: '#/components/schemas/Pet' },
+            { $ref: '#/components/schemas/petsAllOf_2' },
+            { $ref: '#/components/schemas/petsAllOf_3' },
+          ]);
+          expect(Object.keys(value.components.schemas)).to.deep.equal([
+            'Pet',
+            'petsAllOf_2',
+            'petsAllOf_3',
+            'pets_body',
+          ]);
+        });
+      });
+
+      specify('should keep references and primitive schemas as they are', async function () {
+        const yaml = `
+          openapi: 3.1.0
+          paths:
+            /pets:
+              get:
+                parameters:
+                  - $ref: '#/components/parameters/limit'
+                requestBody:
+                  content:
+                    text/plain:
+                      schema:
+                        type: string
+                responses:
+                  '200':
+                    $ref: '#/components/responses/Pets'
+                  '201':
+                    content:
+                      application/json:
+                        schema:
+                          $ref: './pet.yaml'
+        `;
+        const before = toValue(OpenApi3_1Element.refract((await parse(dedent(yaml))).result));
+        const after = toValue(await flatten(yaml));
+
+        expect(after).to.deep.equal(before);
+      });
+
+      specify('should rewrite references into moved schemas', async function () {
+        const value = toValue(
+          await flatten(`
+            openapi: 3.1.0
+            paths:
+              /pets:
+                get:
+                  responses:
+                    '200':
+                      content:
+                        application/json:
+                          schema:
+                            type: object
+                            discriminator:
+                              propertyName: kind
+                              mapping:
+                                owner: '#/paths/~1pets/get/responses/200/content/application~1json/schema/properties/owner'
+                            properties:
+                              owner:
+                                type: object
+                                properties:
+                                  name:
+                                    type: string
+            components:
+              schemas:
+                Owner:
+                  $ref: '#/paths/~1pets/get/responses/200/content/application~1json/schema/properties/owner'
+                OwnerName:
+                  $ref: '#/paths/~1pets/get/responses/200/content/application~1json/schema/properties/owner/properties/name'
+          `),
+        );
+
+        expect(value.components.schemas.Owner).to.deep.equal({
+          $ref: '#/components/schemas/inline_response_200_owner',
+        });
+        expect(value.components.schemas.OwnerName).to.deep.equal({
+          $ref: '#/components/schemas/inline_response_200_owner/properties/name',
+        });
+        expect(value.components.schemas.inline_response_200.discriminator.mapping).to.deep.equal({
+          owner: '#/components/schemas/inline_response_200_owner',
+        });
+      });
+
+      specify('should treat a type array containing object as an object schema', async function () {
+        const value = toValue(
+          await flatten(`
+            openapi: 3.1.0
+            paths:
+              /pets:
+                get:
+                  responses:
+                    '200':
+                      content:
+                        application/json:
+                          schema:
+                            type: [object, 'null']
+                            properties:
+                              id:
+                                type: integer
+          `),
+        );
+
+        expect(
+          value.paths['/pets'].get.responses['200'].content['application/json'].schema,
+        ).to.deep.equal({ $ref: '#/components/schemas/inline_response_200' });
+        expect(value.components.schemas.inline_response_200.type).to.deep.equal(['object', 'null']);
+      });
+
+      specify('should be idempotent', async function () {
+        const yaml = `
+          openapi: 3.1.0
+          paths:
+            /pets:
+              get:
+                responses:
+                  '200':
+                    content:
+                      application/json:
+                        schema:
+                          type: object
+                          properties:
+                            owner:
+                              type: object
+                              properties:
+                                name:
+                                  type: string
+        `;
+        const once = toValue(await flatten(yaml));
+        const twice = toValue(
+          OpenApi3_1Element.refract(once, { plugins: [refractorPluginFlattenSchemas()] }),
+        );
+
+        expect(twice).to.deep.equal(once);
+      });
+    });
+  });
+});

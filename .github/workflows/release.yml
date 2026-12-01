@@ -39,8 +39,10 @@ jobs:
       - name: Build monorepo
         run: npm run build
       - name: Check TypeScript types
+        if: ${{ !inputs.publish-only }}
         run: npm run typescript:check-types
       - name: Execute tests in monorepo
+        if: ${{ !inputs.publish-only }}
         run: npm run test
       - name: Configure git identity
         run: |
@@ -78,6 +80,7 @@ jobs:
     name: Sync lockfile
     runs-on: ubuntu-latest
     needs: release
+    if: ${{ !inputs.publish-only }}
 
     steps:
       - name: Checkout

@@ -234,7 +234,7 @@ export const flattenDocument = async (
 
   if (options.dereference.circular === 'replace') restoreCycles(api, transcluded);
 
-  dispatchRefractorPlugins(api, [toolkit.plugin(options.flatten.strategyOpts)], {
+  dispatchRefractorPlugins(api, [toolkit.plugin(options.flatten?.strategyOpts ?? {})], {
     toolboxCreator: toolkit.createToolbox,
     visitorOptions: { keyMap: toolkit.keyMap, nodeTypeGetter: toolkit.getNodeType },
   });

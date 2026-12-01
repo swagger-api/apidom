@@ -32,7 +32,7 @@ Opt-in `dereference.strategyOpts['openapi-3-0']` options; defaults keep the beha
 
 ## Flatten
 
-`flatten(uri)` / `flattenApiDOM(element)` (strategies `openapi-2`, `openapi-3-0`, `openapi-3-1`, `openapi-3-2`; options `flatten.strategyOpts.skipMatches` / `flattenComposedSchemas`) apply the namespaces' [flatten-schemas plugin](../apidom-ns-openapi-3-0/src/refractor/plugins/flatten-schemas/SPEC.md) after inlining the document's external references.
+`flatten(uri)` / `flattenApiDOM(element)` (strategies `openapi-2`, `openapi-3-0`, `openapi-3-1`, `openapi-3-2`; options `flatten.strategyOpts.skipMatches` / `flattenComposedSchemas`; the `flatten` group is optional in `ReferenceOptions`, so complete option objects written before it existed still type-check) apply the namespaces' [flatten-schemas plugin](../apidom-ns-openapi-3-0/src/refractor/plugins/flatten-schemas/SPEC.md) after inlining the document's external references.
 
 - External references are found among semantic reference elements only (Reference, JSON Reference, Path Item and 3.1+ Schema `$ref`), never in data positions. Each distinct target is dereferenced on its own with `dereferenceApiDOM` and the entry's base URI. References inside the external file therefore resolve against that file, which `resolve.internal: false` does not do outside OAS 3.0's `internalScope: 'entry'`. Repeated targets get clones. Internal references of the entry document are kept.
 - The existing dereference strategies are not changed. A `ReferenceSet` can't be shared across the per-ref calls, because strategies traverse `refSet.rootRef` and look the root up by URI. Instead, each run memoizes resolver reads.

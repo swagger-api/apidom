@@ -1,0 +1,26 @@
+swagger: '2.0'
+info:
+  title: Pet
+  version: '1.0'
+paths: {}
+definitions:
+  Pet:
+    type: object
+    properties:
+      id:
+        type: integer
+      tag:
+        $ref: '#/definitions/Tag'
+  Tag:
+    type: object
+    properties:
+      label:
+        type: string
+responses:
+  Error:
+    description: error
+    schema:
+      type: object
+      properties:
+        message:
+          type: string

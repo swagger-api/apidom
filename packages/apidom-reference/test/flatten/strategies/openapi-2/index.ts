@@ -5,7 +5,7 @@ import { toValue } from '@swagger-api/apidom-core';
 import { evaluate } from '@swagger-api/apidom-json-pointer/modern';
 import { isJSONReferenceElement } from '@swagger-api/apidom-ns-openapi-2';
 
-import { flatten } from '../../../../src/index.ts';
+import { flatten, FlattenError } from '../../../../src/index.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const entryFilePath = path.join(__dirname, 'fixtures', 'entry.yaml');
@@ -40,6 +40,45 @@ describe('flatten', function () {
         const schema = evaluate(parseResult.api!, '/paths/~1pets/get/responses/200/schema');
 
         assert.isTrue(isJSONReferenceElement(schema));
+      });
+
+      context('given circular external references', function () {
+        const circularEntry = path.join(__dirname, 'fixtures', 'circular', 'entry.yaml');
+        const schemaOf = (response: any) => response.schema;
+        const schemasOf = (api: any) => api.definitions;
+        const nameOf = ($ref: string) => $ref.slice('#/definitions/'.length);
+
+        (['ignore', 'replace'] as const).forEach((circular) => {
+          specify(
+            `should end cycles in references to the extracted schemas (${circular})`,
+            async function () {
+              const parseResult = await flatten(circularEntry, { dereference: { circular } });
+              // serializable: no cyclic structure and no RefElement left
+              const api = JSON.parse(JSON.stringify(toValue(parseResult.api)));
+              const schemas = schemasOf(api);
+
+              const node = nameOf(schemaOf(api.paths['/nodes'].get.responses['200']).$ref);
+              assert.deepEqual(schemas[node].properties.children.items, {
+                $ref: `#/definitions/${node}`,
+              });
+
+              const pet = nameOf(schemaOf(api.paths['/pets'].get.responses['200']).$ref);
+              const person = nameOf(schemas[pet].properties.owner.$ref);
+              assert.deepEqual(schemas[person].properties.pets.items, {
+                $ref: `#/definitions/${pet}`,
+              });
+            },
+          );
+        });
+
+        specify('should reject circular references with circular: error', async function () {
+          try {
+            await flatten(circularEntry, { dereference: { circular: 'error' } });
+            assert.fail('should throw');
+          } catch (error) {
+            assert.instanceOf(error, FlattenError);
+          }
+        });
       });
     });
   });

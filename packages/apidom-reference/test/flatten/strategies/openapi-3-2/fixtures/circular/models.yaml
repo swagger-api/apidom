@@ -1,0 +1,23 @@
+openapi: 3.2.0
+info:
+  title: models
+  version: '1'
+paths: {}
+components:
+  schemas:
+    Node:
+      type: object
+      properties:
+        value:
+          type: string
+        children:
+          type: array
+          items:
+            $ref: '#/components/schemas/Node'
+    Pet:
+      type: object
+      properties:
+        name:
+          type: string
+        owner:
+          $ref: './people.yaml#/components/schemas/Person'

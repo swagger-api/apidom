@@ -53,19 +53,24 @@ const adapter: FlattenSchemasAdapter = {
  * `inline_response_200`, `pets_body`, `<Model>_<property>`. Internal references that pointed into
  * a moved schema are rewritten to its new location. Existing references are never resolved.
  *
+ * The returned plugin carries `pluginName: 'flatten-schemas'`, so tools that apply it themselves
+ * (apidom-reference `flatten`) can recognize it in `refractorOpts.plugins`.
+ *
  * NOTE: this plugin is idempotent
  * @public
  */
-const plugin =
-  (options: PluginOptions = {}) =>
-  () => ({
-    visitor: {
-      OpenApi3_2Element: {
-        leave(element: OpenApi3_2Element) {
-          flattenSchemas(element, adapter, options);
+const plugin = (options: PluginOptions = {}) =>
+  Object.assign(
+    () => ({
+      visitor: {
+        OpenApi3_2Element: {
+          leave(element: OpenApi3_2Element) {
+            flattenSchemas(element, adapter, options);
+          },
         },
       },
-    },
-  });
+    }),
+    { pluginName: 'flatten-schemas' },
+  );
 
 export default plugin;

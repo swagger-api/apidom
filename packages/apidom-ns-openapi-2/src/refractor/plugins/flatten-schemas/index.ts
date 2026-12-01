@@ -18,19 +18,24 @@ export type PluginOptions = FlattenSchemasOptions;
  * pointed into a moved schema are rewritten to its new location. Existing references are never
  * resolved.
  *
+ * The returned plugin carries `pluginName: 'flatten-schemas'`, so tools that apply it themselves
+ * (apidom-reference `flatten`) can recognize it in `refractorOpts.plugins`.
+ *
  * NOTE: this plugin is idempotent
  * @public
  */
-const plugin =
-  (options: PluginOptions = {}) =>
-  () => ({
-    visitor: {
-      SwaggerElement: {
-        leave(element: SwaggerElement) {
-          flattenSchemas(element, options);
+const plugin = (options: PluginOptions = {}) =>
+  Object.assign(
+    () => ({
+      visitor: {
+        SwaggerElement: {
+          leave(element: SwaggerElement) {
+            flattenSchemas(element, options);
+          },
         },
       },
-    },
-  });
+    }),
+    { pluginName: 'flatten-schemas' },
+  );
 
 export default plugin;

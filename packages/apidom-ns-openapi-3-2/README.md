@@ -871,4 +871,4 @@ components:
           type: integer
 ```
 
-This plugin is idempotent.
+This plugin is idempotent. The plugin function carries `pluginName: 'flatten-schemas'`.

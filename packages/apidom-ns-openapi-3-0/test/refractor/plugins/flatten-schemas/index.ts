@@ -522,6 +522,10 @@ describe('refractor', function () {
         });
       });
 
+      specify('should be recognizable by its plugin name', function () {
+        expect(refractorPluginFlattenSchemas().pluginName).to.equal('flatten-schemas');
+      });
+
       specify('should be idempotent', async function () {
         const yaml = `
           openapi: 3.0.4

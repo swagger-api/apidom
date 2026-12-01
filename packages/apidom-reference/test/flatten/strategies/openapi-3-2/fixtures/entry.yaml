@@ -1,0 +1,39 @@
+openapi: 3.2.0
+info:
+  title: Pets
+  version: '1.0'
+paths:
+  /pets:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: './pet.yaml#/components/schemas/Pet'
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Local'
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: './pet.yaml#/components/schemas/Pet'
+        '201':
+          $ref: './pet.yaml#/components/responses/Created'
+components:
+  schemas:
+    Local:
+      type: object
+      properties:
+        nested:
+          type: object
+          properties:
+            a:
+              type: string

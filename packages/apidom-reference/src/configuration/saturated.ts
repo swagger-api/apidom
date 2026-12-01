@@ -43,6 +43,10 @@ import OpenAPI3_0BundleStrategy from '../bundle/strategies/openapi-3-0/index.ts'
 import OpenAPI3_1BundleStrategy from '../bundle/strategies/openapi-3-1/index.ts';
 import OpenAPI3_2BundleStrategy from '../bundle/strategies/openapi-3-2/index.ts';
 import JSONSchema2020_12BundleStrategy from '../bundle/strategies/json-schema-2020-12/index.ts';
+import OpenAPI2FlattenStrategy from '../flatten/strategies/openapi-2/index.ts';
+import OpenAPI3_0FlattenStrategy from '../flatten/strategies/openapi-3-0/index.ts';
+import OpenAPI3_1FlattenStrategy from '../flatten/strategies/openapi-3-1/index.ts';
+import OpenAPI3_2FlattenStrategy from '../flatten/strategies/openapi-3-2/index.ts';
 import { options } from '../index.ts';
 
 options.parse.parsers = [
@@ -108,6 +112,13 @@ options.bundle.strategies = [
   new OpenAPI3_1BundleStrategy(),
   new OpenAPI3_2BundleStrategy(),
   new JSONSchema2020_12BundleStrategy(),
+];
+
+options.flatten.strategies = [
+  new OpenAPI2FlattenStrategy(),
+  new OpenAPI3_0FlattenStrategy(),
+  new OpenAPI3_1FlattenStrategy(),
+  new OpenAPI3_2FlattenStrategy(),
 ];
 
 export * from '../index.ts';

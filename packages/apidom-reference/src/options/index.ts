@@ -79,13 +79,16 @@ export interface ReferenceOptions {
   readonly resolve: ReferenceResolveOptions;
   readonly dereference: ReferenceDereferenceOptions;
   readonly bundle: ReferenceBundleOptions;
-  readonly flatten: ReferenceFlattenOptions;
+  /**
+   * Used only by `flatten` / `flattenApiDOM`; leaving it out changes nothing.
+   */
+  readonly flatten?: ReferenceFlattenOptions;
 }
 
 /**
  * @public
  */
-const defaultOptions: ReferenceOptions = {
+const defaultOptions: ReferenceOptions & { readonly flatten: ReferenceFlattenOptions } = {
   parse: {
     /**
      * This is media type that will be used to parse the input.

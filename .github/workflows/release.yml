@@ -3,6 +3,11 @@ on:
   workflow_dispatch:
     branches:
       - main
+    inputs:
+      publish-only:
+        description: Skip the version bump and publish only the packages missing from npm
+        type: boolean
+        default: false
 
 env:
   CPU_CORES: 2
@@ -34,13 +39,18 @@ jobs:
       - name: Build monorepo
         run: npm run build
       - name: Check TypeScript types
+        if: ${{ !inputs.publish-only }}
         run: npm run typescript:check-types
       - name: Execute tests in monorepo
+        if: ${{ !inputs.publish-only }}
         run: npm run test
-      - name: Version bump & GitHub release
+      - name: Configure git identity
         run: |
           git config user.email "swagger-bot@smartbear.com"
           git config user.name "swagger-bot"
+      - name: Version bump & GitHub release
+        if: ${{ !inputs.publish-only }}
+        run: |
           npx lerna version --no-private --yes --force-publish
         env:
           GH_TOKEN: ${{ secrets.SWAGGER_BOT_GITHUB_TOKEN }}
@@ -70,6 +80,7 @@ jobs:
     name: Sync lockfile
     runs-on: ubuntu-latest
     needs: release
+    if: ${{ !inputs.publish-only }}
 
     steps:
       - name: Checkout

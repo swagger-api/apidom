@@ -2389,6 +2389,8 @@ Flattening happens in two steps:
    [apidom-ns-openapi-3-1](https://github.com/swagger-api/apidom/tree/main/packages/apidom-ns-openapi-3-1#flatten-schemas-plugin).
 
 The `resolve` and `dereference` options (resolvers, `resolverOpts`, `maxDepth`, `circular`, …) apply to step 1.
+
+Circular external references produce a serializable result. With `circular: 'ignore'` (the default) or `'replace'`, the reference that closes a cycle becomes a `$ref` to the extracted schema, e.g. `Node.children.items` becomes a `$ref` to the schema extracted for `Node`. A custom `circularReplacer` result is kept as it is. With `'error'`, flatten throws a `FlattenError`.
 Every file is read only once per flatten run.
 
 ```js
@@ -2423,7 +2425,6 @@ Known limitations:
 - References from an external file back into the entry document are inlined, not kept as `#/...`.
 - External schemas that aren't objects with properties (e.g. enums or strings) are inlined at every use.
 - An extracted external schema is named by the flatten rules (its `title`, or e.g. `inline_response_200`), not after the reference.
-- Under `dereference.circular: 'ignore'` (the default), circular external references leave a cyclic structure that can't be serialized.
 
 #### [Flatten strategies](https://github.com/swagger-api/apidom/tree/main/packages/apidom-reference/src/flatten/strategies)
 

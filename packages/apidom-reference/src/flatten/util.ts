@@ -7,6 +7,7 @@ import {
   isArrayElement,
   isMemberElement,
   isObjectElement,
+  isRefElement,
   isStringElement,
   toValue,
 } from '@swagger-api/apidom-core';
@@ -78,6 +79,8 @@ interface Occurrence {
   readonly holder: Element;
   readonly key: string | number;
   readonly element: ObjectElement;
+  /** The resolved URI of the reference, including its fragment. */
+  readonly uri: string;
 }
 
 /**
@@ -106,7 +109,7 @@ const collectExternalReferences = (
             uri,
           ]);
           if (!groups.has(groupKey)) groups.set(groupKey, []);
-          groups.get(groupKey)!.push({ holder, key, element });
+          groups.get(groupKey)!.push({ holder, key, element, uri });
           return;
         }
       }
@@ -135,6 +138,68 @@ const replace = ({ holder, key }: Occurrence, replacement: Element) => {
   }
 };
 
+const withFragment = (uri: string, $ref: string) => {
+  const hashIndex = $ref.indexOf('#');
+  return `${url.stripHash(uri)}${hashIndex === -1 ? '' : $ref.slice(hashIndex)}`;
+};
+
+/**
+ * With `dereference.circular: 'replace'`, a cycle ends in a RefElement (meta `uri`: the
+ * document of the target, `$ref`: the reference as written). The element transcluded for that
+ * target is put back in its place, so the plugin sees the cycle as with `'ignore'` and turns it
+ * into a `$ref` to the extracted schema. Transcluded elements are found by the URI of the
+ * reference they replaced: references collected from the entry document, and `ref-origin` /
+ * `ref-fields` metadata for the nested ones. A RefElement without a known target, and anything a
+ * custom `circularReplacer` returns, are left as they are.
+ */
+const restoreCycles = (root: Element, transcluded: Map<string, Element>) => {
+  const targets = new Map(transcluded);
+  const replacements: Occurrence[] = [];
+  const seen = new Set<Element>();
+
+  const visit = (element: Element, holder: Element | undefined, key: string | number) => {
+    if (seen.has(element)) return;
+    seen.add(element);
+
+    if (isRefElement(element) && holder !== undefined) {
+      const uri = toValue(element.meta.get('uri'));
+      const $ref = toValue(element.meta.get('$ref'));
+      if (typeof uri === 'string' && typeof $ref === 'string') {
+        replacements.push({
+          holder,
+          key,
+          element: element as unknown as ObjectElement,
+          uri: withFragment(uri, $ref),
+        });
+      }
+      return;
+    }
+
+    const origin = toValue(element.meta.get('ref-origin'));
+    const fields = toValue(element.meta.get('ref-fields'));
+    if (typeof origin === 'string' && typeof fields?.$ref === 'string') {
+      const uri = withFragment(origin, fields.$ref);
+      if (!targets.has(uri)) targets.set(uri, element);
+    }
+
+    if (isObjectElement(element)) {
+      element.content.forEach((member) => {
+        if (isMemberElement(member) && member.value !== undefined) {
+          visit(member.value as Element, element, toValue(member.key) as string);
+        }
+      });
+    } else if (isArrayElement(element)) {
+      element.content.forEach((item, index) => visit(item as Element, element, index));
+    }
+  };
+  visit(root, undefined, '');
+
+  replacements.forEach((occurrence) => {
+    const target = targets.get(occurrence.uri);
+    if (target !== undefined) replace(occurrence, target);
+  });
+};
+
 /**
  * Flattens an OpenAPI document: every external reference is dereferenced on its own (references
  * inside the external document resolve against that document) and transcluded, then the
@@ -155,14 +220,19 @@ export const flattenDocument = async (
     resolve: { baseURI: file.uri, resolvers: memoizeResolvers(options.resolve.resolvers) },
   });
 
+  const transcluded = new Map<string, Element>();
+
   // one target at a time keeps the order of the files read deterministic
   for (const occurrences of groups.values()) {
     // eslint-disable-next-line no-await-in-loop
     const dereferenced = await dereferenceApiDOM(occurrences[0].element, dereferenceOptions);
+    if (!transcluded.has(occurrences[0].uri)) transcluded.set(occurrences[0].uri, dereferenced);
     occurrences.forEach((occurrence, index) => {
       replace(occurrence, index === 0 ? dereferenced : cloneDeep(dereferenced));
     });
   }
+
+  if (options.dereference.circular === 'replace') restoreCycles(api, transcluded);
 
   dispatchRefractorPlugins(api, [toolkit.plugin(options.flatten.strategyOpts)], {
     toolboxCreator: toolkit.createToolbox,

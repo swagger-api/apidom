@@ -1,0 +1,16 @@
+openapi: 3.1.0
+info:
+  title: people
+  version: '1'
+paths: {}
+components:
+  schemas:
+    Person:
+      type: object
+      properties:
+        name:
+          type: string
+        pets:
+          type: array
+          items:
+            $ref: './models.yaml#/components/schemas/Pet'

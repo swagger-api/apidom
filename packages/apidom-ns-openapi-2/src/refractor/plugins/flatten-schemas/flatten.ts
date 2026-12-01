@@ -15,7 +15,7 @@ import {
 
 import DefinitionsElement from '../../../elements/Definitions.ts';
 import { isPathItemElement, isReferenceElement } from '../../../predicates.ts';
-import { trackReferences, toFragment } from './pointers.ts';
+import { createSchemaRegistry, signature, trackReferences, toFragment } from './pointers.ts';
 
 /**
  * Options of the flatten transformation.
@@ -100,14 +100,6 @@ const items = (schema: Schema): Schema | undefined => {
   return isSchemaObject(value) ? value : undefined;
 };
 
-const signature = (schema: Schema): string | undefined => {
-  try {
-    return JSON.stringify(toValue(schema));
-  } catch {
-    return undefined; // cyclic
-  }
-};
-
 /**
  * Moves inline schemas of an OpenAPI 2.0 document to `definitions` and replaces them with
  * references, following swagger-parser (1.x) `InlineModelResolver` (`flatten`).
@@ -129,12 +121,20 @@ const flattenSchemas = (
   );
   let definitions = getObject(swaggerElement, 'definitions');
 
-  const addDefinition = (name: string, schema: Schema) => {
+  const extracted = createSchemaRegistry<string>();
+
+  /** Adds an extracted schema to `definitions` and returns the name it is stored under. */
+  const store = (name: string, schema: Schema): string => {
+    const known = extracted.get(schema);
+    if (known !== undefined) return known;
+    generated.set(signature(schema), name);
     if (definitions === undefined) {
       definitions = new DefinitionsElement();
       swaggerElement.set('definitions', definitions);
     }
     definitions.set(name, schema);
+    extracted.set(schema, name);
+    return name;
   };
 
   const makeRef = (name: string) => {
@@ -170,16 +170,17 @@ const flattenSchemas = (
    * that replaces it.
    */
   const extract = (schema: Schema, name: string, extensions = false): ObjectElement => {
-    const key = signature(schema);
-    const existing = skipMatches || key === undefined ? undefined : generated.get(key);
+    const known = extracted.get(schema);
+    if (known !== undefined) {
+      return extensions ? makeRefProperty(known, schema) : makeRef(known);
+    }
+    const existing = skipMatches ? undefined : generated.get(signature(schema));
     if (existing !== undefined) {
       tracker.replaced(schema, ['definitions', existing]);
       return extensions ? makeRefProperty(existing, schema) : makeRef(existing);
     }
-    const reference = extensions ? makeRefProperty(name, schema) : makeRef(name);
-    if (key !== undefined) generated.set(key, name);
-    addDefinition(name, schema);
-    return reference;
+    const stored = store(name, schema);
+    return extensions ? makeRefProperty(stored, schema) : makeRef(stored);
   };
 
   const visiting = new Set<ObjectElement>();
@@ -241,10 +242,7 @@ const flattenSchemas = (
       if ((type(model) === undefined || type(model) === 'object') && hasProperties(model)) {
         flattenProperties(getObject(model, 'properties'), pathname);
         const name = resolveModelName(model, parameterName);
-        parameter.set('schema', makeRef(name));
-        const key = signature(model);
-        if (key !== undefined) generated.set(key, name);
-        addDefinition(name, model);
+        parameter.set('schema', makeRef(store(name, model)));
       }
     }
   };

@@ -1,12 +1,15 @@
 import { expect } from 'chai';
 import dedent from 'dedent';
-import { toValue } from '@swagger-api/apidom-core';
+import { toValue, dispatchRefractorPlugins, ObjectElement } from '@swagger-api/apidom-core';
 import { parse } from '@swagger-api/apidom-parser-adapter-yaml-1-2';
 
 import {
   OpenApi3_0Element,
   refractorPluginFlattenSchemas,
   isReferenceElement,
+  createToolbox,
+  keyMap,
+  getNodeType,
 } from '../../../../src/index.ts';
 import type { RefractorPluginFlattenSchemasOptions } from '../../../../src/index.ts';
 
@@ -563,6 +566,52 @@ describe('refractor', function () {
         expect(content['text/plain'].schema).to.deep.equal({
           $ref: '#/components/schemas/inline_response_inline_response_map200',
         });
+      });
+
+      specify('should end a cycle in a reference to the extracted schema', async function () {
+        // dereferencing a circular reference with circular: 'ignore' leaves such a cycle
+        const apiDOM = await parse(
+          dedent`
+            openapi: 3.0.4
+            paths:
+              /nodes:
+                get:
+                  responses:
+                    '200':
+                      content:
+                        application/json:
+                          schema:
+                            type: object
+                            properties:
+                              value:
+                                type: string
+                              children:
+                                type: array
+                                items: {}
+          `,
+        );
+        const openApiElement = OpenApi3_0Element.refract(apiDOM.result) as OpenApi3_0Element;
+        const schema = openApiElement
+          .get('paths')
+          .get('/nodes')
+          .get('get')
+          .get('responses')
+          .get('200')
+          .get('content')
+          .get('application/json')
+          .get('schema') as ObjectElement;
+        schema.get('properties').get('children').set('items', schema);
+
+        dispatchRefractorPlugins(openApiElement, [refractorPluginFlattenSchemas()], {
+          toolboxCreator: createToolbox,
+          visitorOptions: { keyMap, nodeTypeGetter: getNodeType },
+        });
+        const value = JSON.parse(JSON.stringify(toValue(openApiElement)));
+
+        expect(Object.keys(value.components.schemas)).to.deep.equal(['inline_response_200']);
+        expect(
+          value.components.schemas.inline_response_200.properties.children.items,
+        ).to.deep.equal({ $ref: '#/components/schemas/inline_response_200' });
       });
 
       specify('should be idempotent', async function () {

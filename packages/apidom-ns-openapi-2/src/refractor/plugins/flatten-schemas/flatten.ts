@@ -37,7 +37,6 @@ const operationFields = ['get', 'put', 'head', 'post', 'delete', 'patch', 'optio
 type Schema = ObjectElement;
 
 const get = (element: Element | undefined, key: string): Element | undefined =>
-  // @ts-ignore
   isObjectElement(element) ? element.get(key) : undefined;
 
 const getObject = (element: Element | undefined, key: string): ObjectElement | undefined => {

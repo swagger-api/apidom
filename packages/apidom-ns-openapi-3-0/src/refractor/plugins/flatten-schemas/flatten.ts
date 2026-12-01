@@ -63,7 +63,6 @@ const COMPONENTS_SCHEMAS = ['components', 'schemas'];
 type Schema = ObjectElement;
 
 const get = (element: Element | undefined, key: string): Element | undefined =>
-  // @ts-ignore
   isObjectElement(element) ? element.get(key) : undefined;
 
 const getObject = (element: Element | undefined, key: string): ObjectElement | undefined => {

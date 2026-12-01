@@ -61,7 +61,6 @@ const parseFragment = ($ref: string): Token[] | undefined => {
 
 const child = (element: Element, token: Token): Element | undefined => {
   if (isObjectElement(element)) {
-    // @ts-ignore
     return element.get(token);
   }
   if (isArrayElement(element) && /^(0|[1-9]\d*)$/.test(token)) {
@@ -145,11 +144,9 @@ export const trackReferences = (
 
     if (isObjectElement(element)) {
       if (isReference(element)) {
-        // @ts-ignore
         track(element, '$ref', element.get('$ref'));
       }
       if (isDiscriminator(element)) {
-        // @ts-ignore
         const mapping = element.get('mapping');
         if (isObjectElement(mapping)) {
           mapping.content.forEach((member) => {
@@ -184,7 +181,6 @@ export const trackReferences = (
             const rest = steps.slice(i + 1).map(({ token }) => token as Token);
             const fragment = toFragment([...base, ...rest]);
             if (JSON.stringify([...base, ...rest]) !== JSON.stringify(parseFragment(original))) {
-              // @ts-ignore
               holder.set(field, fragment);
             }
             return;

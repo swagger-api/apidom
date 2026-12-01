@@ -20,7 +20,7 @@ const flattenFile = async (file: File, options: ReferenceOptions): Promise<Parse
   const flattenStrategies = await plugins.filter(
     'canFlatten',
     [file, options],
-    options.flatten.strategies,
+    options.flatten?.strategies ?? [],
   );
 
   // we couldn't find any flatten strategy for this File

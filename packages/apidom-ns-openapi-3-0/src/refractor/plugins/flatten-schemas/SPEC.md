@@ -22,12 +22,17 @@ depends-on: [apidom-core]
 
 - One OAS 3.x core (`flattenSchemas` + `FlattenSchemasAdapter`) lives in ns-openapi-3-0, and 3-1/3-2 supply only an adapter: the reference element (3.0 `ReferenceElement` with `referenced-element: schema`, 3.1+ `SchemaElement` with `$ref`) and the operations (3.2 adds `query`, then `additionalOperations`). The core reads schemas through generic `ObjectElement` access, so it works for 3.0 Schema and 2020-12 elements alike. A `type` array that contains `object` counts as an object.
 - OAS 2.0 has its own port in ns-openapi-2. Its JSON Pointer rewrite helper (`pointers.ts`) is a copy of the 3-0 one, because ns-openapi-2 does not depend on any 3.x namespace.
+- Names are a compatibility contract, so swagger-parser's naming quirks are copied too:
+  - With `flattenComposedSchemas`, each member name builds on the previous member's resolved name (`petsAllOf_2`, then `petspetsAllOf_2_3`).
+  - Once a media type of a response is a map, the response key gets an `inline_response_map` prefix, which also names the later media types of that response (`inline_response_inline_response_map200`).
+- Output was checked against swagger-parser-v3 2.1.49 and swagger-parser 1.0.77 on the unit-test fixtures plus stress cases, comparing every name and every `$ref`. For OAS 3.0 and 2.0, the only differences are the departures below and the key order of `definitions`, which is `HashMap` order in Java.
 - Deliberate departures from swagger-parser:
   - Schemas are moved unchanged, with all keywords, meta and source maps, instead of being rebuilt from a field subset.
   - An array parameter registers its items schema, not the array; swagger-parser's version makes the array reference itself.
   - No `fixStringModel`.
-  - With `flattenComposedSchemas`, members are named `<key>AllOf_<n>`.
-  - `components`/`definitions` are created only when something is extracted.
+  - `components`/`definitions` are created only when something is extracted. Nested properties of extracted schemas are always flattened. swagger-parser skips them when the input has no `components`, an accident of how it initializes the schema map.
+  - Names in `$ref`s are URI-encoded (`#/components/schemas/New%20Pet`). swagger-parser writes a raw space, which is not a valid URI.
+  - OAS 3.1/3.2 follow the OAS 3.0 rules. swagger-parser's 3.1 flatten extracts no array items or composed schemas, because its type checks don't match the 3.1 model.
   - References into moved schemas are rewritten; swagger-parser leaves them broken.
 - `camelCaseFlattenNaming` is not offered.
 

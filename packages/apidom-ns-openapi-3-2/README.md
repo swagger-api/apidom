@@ -819,7 +819,7 @@ To inline external references before flattening, use `flatten` from `@swagger-ap
 Options:
 
 - `skipMatches` (default `false`): extract every inline schema on its own, even when an identical one was already extracted.
-- `flattenComposedSchemas` (default `false`): also extract inline `allOf` / `anyOf` / `oneOf` members (`<Name>AllOf_<n>`).
+- `flattenComposedSchemas` (default `false`): also extract inline `allOf` / `anyOf` / `oneOf` members. They get swagger-parser's names: the first is `<Name>AllOf_<n>`, and each later one builds on the name before it, as in `petspetsAllOf_2_3`.
 
 ```js
 import { toValue } from '@swagger-api/apidom-core';

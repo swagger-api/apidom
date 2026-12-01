@@ -9,7 +9,7 @@ depends-on: [apidom-core]
 
 ## Responsibility
 
-`refractorPluginFlattenSchemas({ skipMatches, flattenComposedSchemas })`, exported by apidom-ns-openapi-2, -3-0, -3-1 and -3-2 (apidom-ns-openapi-2 takes `skipMatches` only, see Decisions), is the ApiDOM version of swagger-parser's `flatten` option (`InlineModelResolver`). It moves inline schemas to named definitions (`components/schemas` in OAS 3, `definitions` in OAS 2) and replaces them with references. Tools that need every model schema to have a name use it, for example code generators. It is opt-in like every refractor plugin, does no I/O and is idempotent. Resolving external references first is the job of apidom-reference (`flatten`).
+`refractorPluginFlattenSchemas({ skipMatches, flattenComposedSchemas })`, exported by apidom-ns-openapi-2, -3-0, -3-1 and -3-2 (apidom-ns-openapi-2 takes `skipMatches` only, see Decisions), is the ApiDOM version of swagger-parser's `flatten` option (`InlineModelResolver`). It moves inline schemas to named definitions (`components/schemas` in OAS 3, `definitions` in OAS 2) and replaces them with references. Tools that need every model schema to have a name use it, for example code generators. It is opt-in like every refractor plugin, does no I/O and is idempotent. Resolving external references first is the job of [apidom-reference](../../../../../apidom-reference/SPEC.md) `flatten`, which recognizes the plugin by `pluginName: 'flatten-schemas'`.
 
 ## Contract
 

@@ -4,12 +4,12 @@ type: module-design
 status: active
 title: apidom-reference
 parent: apidom-architecture
-depends-on: [apidom-core]
+depends-on: [apidom-core, openapi-flatten-schemas]
 ---
 
 ## Responsibility
 
-Parse, resolve, dereference and bundle API descriptions: pluggable parse, resolve (filesystem/HTTP), dereference (transclude `$ref`s) and bundle components, with per-specification strategies.
+Parse, resolve, dereference, bundle and flatten API descriptions: pluggable parse, resolve (filesystem/HTTP), dereference (transclude `$ref`s), bundle and flatten components, with per-specification strategies.
 
 The bundle stage is a pluggable extension point. Every current bundle strategy (OpenAPI 3.0, OpenAPI 3.1, OpenAPI 3.2, JSON Schema 2020-12) returns the document unchanged, so nothing produces a compound document yet.
 
@@ -29,3 +29,15 @@ Opt-in `dereference.strategyOpts['openapi-3-0']` options; defaults keep the beha
 ## HTTP resolvers
 
 `HTTPResolver` accepts an optional `urlAllowList` (RegExps or minimatch globs, like `FileResolver.fileAllowList`). Undefined means any http(s) URL; an empty list allows none. `canRead` checks the URL, and `HTTPResolverAxios` checks every redirect (Node.js) and still calls a `beforeRedirect` configured in `axiosConfig`. The check is per request, so the list also applies when set per call through `resolve.resolverOpts`, which is copied onto a per-call resolver clone.
+
+## Flatten
+
+`flatten(uri)` / `flattenApiDOM(element)` (strategies `openapi-2`, `openapi-3-0`, `openapi-3-1`, `openapi-3-2`; options `flatten.strategyOpts.skipMatches` / `flattenComposedSchemas`) apply the namespaces' [flatten-schemas plugin](../apidom-ns-openapi-3-0/src/refractor/plugins/flatten-schemas/SPEC.md) after inlining the document's external references.
+
+- External references are found among semantic reference elements only (Reference, JSON Reference, Path Item and 3.1+ Schema `$ref`), never in data positions. Each distinct target is dereferenced on its own with `dereferenceApiDOM` and the entry's base URI. References inside the external file therefore resolve against that file, which `resolve.internal: false` does not do outside OAS 3.0's `internalScope: 'entry'`. Repeated targets get clones. Internal references of the entry document are kept.
+- The existing dereference strategies are not changed. A `ReferenceSet` can't be shared across the per-ref calls, because strategies traverse `refSet.rootRef` and look the root up by URI. Instead, each run memoizes resolver reads.
+- The plugin (recognized by `pluginName: 'flatten-schemas'`) is removed from `parse.parserOpts.refractorOpts.plugins`, so neither the entry nor external files are flattened before resolution. `flattenApiDOM` works on a clone.
+- Known gaps:
+  - References from external files back into the entry document are inlined.
+  - Inlined external non-object schemas stay inline at every use.
+  - Extracted external schemas get flatten names, not names derived from the reference (unlike swagger-parser's `resolve`).

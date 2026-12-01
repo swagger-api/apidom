@@ -7,6 +7,7 @@ import type ResolveStrategy from '../resolve/strategies/ResolveStrategy.ts';
 import type DereferenceStrategy from '../dereference/strategies/DereferenceStrategy.ts';
 import type ReferenceSet from '../ReferenceSet.ts';
 import type BundleStrategy from '../bundle/strategies/BundleStrategy.ts';
+import type FlattenStrategy from '../flatten/strategies/FlattenStrategy.ts';
 
 /**
  * @public
@@ -57,11 +58,28 @@ export interface ReferenceBundleOptions {
 /**
  * @public
  */
+export interface FlattenStrategyOpts {
+  readonly skipMatches?: boolean;
+  readonly flattenComposedSchemas?: boolean;
+}
+
+/**
+ * @public
+ */
+export interface ReferenceFlattenOptions {
+  strategies: Array<FlattenStrategy>;
+  strategyOpts: FlattenStrategyOpts;
+}
+
+/**
+ * @public
+ */
 export interface ReferenceOptions {
   readonly parse: ReferenceParseOptions;
   readonly resolve: ReferenceResolveOptions;
   readonly dereference: ReferenceDereferenceOptions;
   readonly bundle: ReferenceBundleOptions;
+  readonly flatten: ReferenceFlattenOptions;
 }
 
 /**
@@ -227,6 +245,23 @@ const defaultOptions: ReferenceOptions = {
      * is exceeded by this option.
      */
     maxDepth: +Infinity,
+  },
+  flatten: {
+    /**
+     * Determines strategies how ApiDOM is flattened.
+     * Strategy is determined by media type or by inspecting ApiDOM to be flattened.
+     *
+     * You can add additional flatten strategies of your own, replace an existing one with
+     * your own implementation, or remove any flatten strategy by removing it from the list.
+     */
+    strategies: [],
+    /**
+     * Options of the flatten transformation:
+     *
+     * skipMatches - extract every inline schema on its own, even when an identical one was already extracted
+     * flattenComposedSchemas - also extract inline allOf/anyOf/oneOf members (OpenAPI 3.x)
+     */
+    strategyOpts: {},
   },
 };
 

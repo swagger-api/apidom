@@ -1,0 +1,295 @@
+import { expect } from 'chai';
+import dedent from 'dedent';
+import { toValue } from '@swagger-api/apidom-core';
+import { parse } from '@swagger-api/apidom-parser-adapter-yaml-1-2';
+import { isJSONReferenceElement } from '@swagger-api/apidom-ns-json-schema-draft-4';
+
+import { SwaggerElement, refractorPluginFlattenSchemas } from '../../../../src/index.ts';
+import type { RefractorPluginFlattenSchemasOptions } from '../../../../src/index.ts';
+
+const flatten = async (yaml: string, options: RefractorPluginFlattenSchemasOptions = {}) => {
+  const apiDOM = await parse(dedent(yaml));
+  return SwaggerElement.refract(apiDOM.result, {
+    plugins: [refractorPluginFlattenSchemas(options)],
+  }) as SwaggerElement;
+};
+
+describe('refractor', function () {
+  context('plugins', function () {
+    context('flatten-schemas', function () {
+      specify('should flatten responses into definitions', async function () {
+        const swaggerElement = await flatten(`
+          swagger: '2.0'
+          paths:
+            /pets:
+              get:
+                responses:
+                  '200':
+                    description: pets
+                    headers:
+                      X-Rate:
+                        type: integer
+                    schema:
+                      type: object
+                      x-extension: copied
+                      properties:
+                        owner:
+                          type: object
+                          properties:
+                            name:
+                              type: string
+                  '201':
+                    description: list
+                    schema:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          id:
+                            type: integer
+                  default:
+                    description: map
+                    schema:
+                      type: object
+                      additionalProperties:
+                        type: object
+                        properties:
+                          count:
+                            type: integer
+        `);
+        const value = toValue(swaggerElement);
+        const { responses } = value.paths['/pets'].get;
+
+        expect(responses['200'].schema).to.deep.equal({
+          $ref: '#/definitions/inline_response_200',
+          'x-extension': 'copied',
+        });
+        expect(responses['201'].schema).to.deep.equal({
+          type: 'array',
+          items: { $ref: '#/definitions/inline_response_201' },
+        });
+        expect(responses.default.schema).to.deep.equal({
+          type: 'object',
+          additionalProperties: { $ref: '#/definitions/inline_response_default' },
+        });
+        expect(value.definitions).to.deep.equal({
+          inline_response_200_owner: { type: 'object', properties: { name: { type: 'string' } } },
+          inline_response_200: {
+            type: 'object',
+            'x-extension': 'copied',
+            properties: { owner: { $ref: '#/definitions/inline_response_200_owner' } },
+          },
+          inline_response_201: { type: 'object', properties: { id: { type: 'integer' } } },
+          inline_response_default: {
+            type: 'object',
+            properties: { count: { type: 'integer' } },
+          },
+        });
+        const ref = swaggerElement
+          .get('paths')
+          .get('/pets')
+          .get('get')
+          .get('responses')
+          .get('201')
+          .get('schema')
+          .get('items');
+        expect(isJSONReferenceElement(ref)).to.be.true;
+        expect(toValue(ref.meta.get('referenced-element'))).to.equal('schema');
+      });
+
+      specify('should flatten body parameters, named after the parameter', async function () {
+        const value = toValue(
+          await flatten(`
+            swagger: '2.0'
+            paths:
+              /pets:
+                post:
+                  parameters:
+                    - name: pet
+                      in: body
+                      schema:
+                        properties:
+                          tag:
+                            type: object
+                            properties:
+                              label:
+                                type: string
+                    - name: limit
+                      in: query
+                      type: integer
+                put:
+                  parameters:
+                    - name: pets
+                      in: body
+                      schema:
+                        type: array
+                        items:
+                          title: PetUpdate
+                          type: object
+                          properties:
+                            id:
+                              type: integer
+          `),
+        );
+
+        expect(value.paths['/pets'].post.parameters[0].schema).to.deep.equal({
+          $ref: '#/definitions/pet',
+        });
+        expect(value.paths['/pets'].put.parameters[0].schema).to.deep.equal({
+          type: 'array',
+          items: { $ref: '#/definitions/PetUpdate' },
+        });
+        // put is read before post
+        expect(Object.keys(value.definitions)).to.deep.equal(['PetUpdate', 'pets_tag', 'pet']);
+      });
+
+      specify('should flatten properties of definitions and avoid collisions', async function () {
+        const value = toValue(
+          await flatten(`
+            swagger: '2.0'
+            paths: {}
+            definitions:
+              Pet:
+                type: object
+                properties:
+                  owner:
+                    type: object
+                    properties:
+                      name:
+                        type: string
+                  tags:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        label:
+                          type: string
+                  category:
+                    $ref: '#/definitions/Category'
+              Pets:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: integer
+              Pet_owner:
+                type: string
+              Category:
+                type: string
+          `),
+        );
+
+        expect(value.definitions.Pet.properties).to.deep.equal({
+          owner: { $ref: '#/definitions/Pet_owner_1' },
+          tags: { type: 'array', items: { $ref: '#/definitions/Pet_tags' } },
+          category: { $ref: '#/definitions/Category' },
+        });
+        expect(value.definitions.Pets.items).to.deep.equal({ $ref: '#/definitions/Pets_inner' });
+      });
+
+      context('given identical inline schemas', function () {
+        const yaml = `
+          swagger: '2.0'
+          paths:
+            /a:
+              get:
+                responses:
+                  '200':
+                    description: a
+                    schema:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+            /b:
+              get:
+                responses:
+                  '200':
+                    description: b
+                    schema:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+        `;
+
+        specify('should share one definition', async function () {
+          const value = toValue(await flatten(yaml));
+
+          expect(value.paths['/b'].get.responses['200'].schema).to.deep.equal({
+            $ref: '#/definitions/inline_response_200',
+          });
+          expect(Object.keys(value.definitions)).to.deep.equal(['inline_response_200']);
+        });
+
+        specify('should extract each one with skipMatches', async function () {
+          const value = toValue(await flatten(yaml, { skipMatches: true }));
+
+          expect(Object.keys(value.definitions)).to.deep.equal([
+            'inline_response_200',
+            'inline_response_200_1',
+          ]);
+        });
+      });
+
+      specify('should rewrite references into moved schemas', async function () {
+        const value = toValue(
+          await flatten(`
+            swagger: '2.0'
+            paths:
+              /pets:
+                get:
+                  responses:
+                    '200':
+                      description: pets
+                      schema:
+                        type: object
+                        properties:
+                          owner:
+                            type: object
+                            properties:
+                              name:
+                                type: string
+            definitions:
+              Owner:
+                $ref: '#/paths/~1pets/get/responses/200/schema/properties/owner'
+          `),
+        );
+
+        expect(value.definitions.Owner).to.deep.equal({
+          $ref: '#/definitions/inline_response_200_owner',
+        });
+      });
+
+      specify(
+        'should keep references and schemas without properties as they are',
+        async function () {
+          const yaml = `
+          swagger: '2.0'
+          paths:
+            /pets:
+              get:
+                parameters:
+                  - $ref: '#/parameters/limit'
+                  - name: raw
+                    in: body
+                    schema:
+                      type: string
+                responses:
+                  '200':
+                    $ref: '#/responses/Pets'
+                  '201':
+                    description: external
+                    schema:
+                      $ref: './pet.yaml'
+        `;
+          const before = toValue(SwaggerElement.refract((await parse(dedent(yaml))).result));
+          const after = toValue(await flatten(yaml));
+
+          expect(after).to.deep.equal(before);
+        },
+      );
+    });
+  });
+});

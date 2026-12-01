@@ -271,7 +271,8 @@ const flattenSchemas = (
     const keyword = compositionKeywords.find((k) => get(schema, k) !== undefined);
     const list = keyword === undefined ? undefined : get(schema, keyword);
     if (!isArrayElement(list)) return;
-    const suffix = { allOf: 'AllOf', anyOf: 'AnyOf', oneOf: 'OneOf' }[keyword!];
+    // swagger-parser reuses this variable for the resolved names, so names chain up
+    let inlineModelName = { allOf: 'AllOf', anyOf: 'AnyOf', oneOf: 'OneOf' }[keyword!];
 
     (list as ArrayElement).content.forEach((member, i) => {
       if (!isSchemaObject(member as Element)) return;
@@ -279,7 +280,8 @@ const flattenSchemas = (
       const properties = getObject(inline, 'properties');
       if (properties !== undefined) flattenProperties(properties, key);
       if (flattenComposedSchemas) {
-        const name = resolveModelName(inline, `${key}${suffix}_${i + 1}`);
+        const name = resolveModelName(inline, `${key}${inlineModelName}_${i + 1}`);
+        inlineModelName = name;
         (list as ArrayElement).content[i] = makeRef(name);
         addGenerated(name, inline);
         addSchema(name, inline);
@@ -430,8 +432,11 @@ const flattenSchemas = (
 
   const flattenResponses = (pathname: string, responses: Element | undefined) => {
     if (!isObjectElement(responses)) return;
-    entries(responses).forEach(([key, response]) => {
+    entries(responses).forEach(([responseCode, response]) => {
       if (!isSchemaObject(response)) return;
+      // swagger-parser prefixes the key of a response once one of its media types is a map,
+      // which also names the media types after it
+      let key = responseCode;
       entries(getObject(response, 'content')).forEach(([, media]) => {
         const mediaSchema = get(media, 'schema');
         if (!isSchemaObject(mediaSchema)) return;
@@ -447,16 +452,13 @@ const flattenSchemas = (
             const inner = additionalProperties(mediaSchema);
             if (inner === undefined) return;
             if (isObjectSchema(inner)) {
-              flattenMapSchema(inner, `inline_response_map${key}`, pathname, mediaSchema);
+              key = `inline_response_map${key}`;
+              flattenMapSchema(inner, key, pathname, mediaSchema);
             } else if (isArray(inner)) {
               const innerItems = items(inner);
               if (isObjectSchema(innerItems)) {
-                flattenMapSchema(
-                  innerItems,
-                  `inline_response_map_items${key}`,
-                  pathname,
-                  mediaSchema,
-                );
+                key = `inline_response_map_items${key}`;
+                flattenMapSchema(innerItems, key, pathname, mediaSchema);
               }
             }
           }
@@ -466,7 +468,8 @@ const flattenSchemas = (
         } else {
           const inner = additionalProperties(mediaSchema);
           if (inner !== undefined && isObjectSchema(inner)) {
-            flattenMapSchema(inner, `inline_response_map${key}`, pathname, mediaSchema);
+            key = `inline_response_map${key}`;
+            flattenMapSchema(inner, key, pathname, mediaSchema);
           }
         }
       });

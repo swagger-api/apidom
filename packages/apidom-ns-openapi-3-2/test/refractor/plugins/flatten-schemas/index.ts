@@ -433,21 +433,24 @@ describe('refractor', function () {
           });
         });
 
-        specify('should extract members with flattenComposedSchemas', async function () {
-          const value = toValue(await flatten(yaml, { flattenComposedSchemas: true }));
+        specify(
+          'should extract members with flattenComposedSchemas, named like swagger-parser',
+          async function () {
+            const value = toValue(await flatten(yaml, { flattenComposedSchemas: true }));
 
-          expect(value.components.schemas.pets_body.allOf).to.deep.equal([
-            { $ref: '#/components/schemas/Pet' },
-            { $ref: '#/components/schemas/petsAllOf_2' },
-            { $ref: '#/components/schemas/petsAllOf_3' },
-          ]);
-          expect(Object.keys(value.components.schemas)).to.deep.equal([
-            'Pet',
-            'petsAllOf_2',
-            'petsAllOf_3',
-            'pets_body',
-          ]);
-        });
+            expect(value.components.schemas.pets_body.allOf).to.deep.equal([
+              { $ref: '#/components/schemas/Pet' },
+              { $ref: '#/components/schemas/petsAllOf_2' },
+              { $ref: '#/components/schemas/petspetsAllOf_2_3' },
+            ]);
+            expect(Object.keys(value.components.schemas)).to.deep.equal([
+              'Pet',
+              'petsAllOf_2',
+              'petspetsAllOf_2_3',
+              'pets_body',
+            ]);
+          },
+        );
       });
 
       specify('should keep references and primitive schemas as they are', async function () {
@@ -600,6 +603,42 @@ describe('refractor', function () {
           ).to.deep.equal({ $ref: '#/components/schemas/inline_response_200_2' });
         },
       );
+
+      specify('should name media types after a map like swagger-parser', async function () {
+        const value = toValue(
+          await flatten(`
+            openapi: 3.2.0
+            paths:
+              /a:
+                get:
+                  responses:
+                    '200':
+                      content:
+                        application/json:
+                          schema:
+                            type: object
+                            additionalProperties:
+                              type: object
+                              properties:
+                                five:
+                                  type: string
+                        text/plain:
+                          schema:
+                            type: object
+                            properties:
+                              six:
+                                type: string
+          `),
+        );
+        const { content } = value.paths['/a'].get.responses['200'];
+
+        expect(content['application/json'].schema.additionalProperties).to.deep.equal({
+          $ref: '#/components/schemas/inline_response_map200',
+        });
+        expect(content['text/plain'].schema).to.deep.equal({
+          $ref: '#/components/schemas/inline_response_inline_response_map200',
+        });
+      });
 
       specify('should be idempotent', async function () {
         const yaml = `

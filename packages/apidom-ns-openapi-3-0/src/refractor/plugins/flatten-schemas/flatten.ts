@@ -9,7 +9,13 @@ import {
   toValue,
 } from '@swagger-api/apidom-core';
 
-import { createSchemaRegistry, signature, trackReferences, toFragment } from './pointers.ts';
+import {
+  createSchemaRegistry,
+  sameSchema,
+  signature,
+  trackReferences,
+  toFragment,
+} from './pointers.ts';
 
 /**
  * Options of the flatten transformation.
@@ -568,6 +574,51 @@ const flattenSchemas = (
     return [];
   };
 
+  /** A schema and a copy of it that shares its members, left by dereferencing, are one schema. */
+  const isSame = (a: Element, b: Element) =>
+    isObjectElement(a) &&
+    isObjectElement(b) &&
+    (a === b || (a.content.length > 0 && sameSchema(a, b)));
+
+  interface Location {
+    readonly holder: Element;
+    readonly key: string | number;
+    readonly segments: string[];
+  }
+
+  /** Where the walk above looks for schemas. */
+  const schemaLocations = (): Location[] => {
+    const locations: Location[] = [];
+    const add = (holder: Element | undefined, key: string, segments: string[]) => {
+      if (isObjectElement(get(holder, key))) locations.push({ holder: holder!, key, segments });
+    };
+    const addContent = (container: Element | undefined, segments: string[]) => {
+      entries(getObject(container, 'content')).forEach(([mediaTypeName, media]) => {
+        add(media, 'schema', [...segments, 'content', mediaTypeName, 'schema']);
+      });
+    };
+
+    entries(getObject(openApiElement, 'paths')).forEach(([pathname, pathItem]) => {
+      if (pathname.startsWith('x-') || !isObjectElement(pathItem)) return;
+      adapter.operations(pathItem).forEach((operation) => {
+        const operationSegments = ['paths', pathname, 'operation'];
+        addContent(get(operation, 'requestBody'), [...operationSegments, 'requestBody']);
+        const parameters = get(operation, 'parameters');
+        if (isArrayElement(parameters)) {
+          parameters.content.forEach((parameter, i) => {
+            add(parameter as Element, 'schema', [...operationSegments, 'parameters', String(i)]);
+          });
+        }
+        entries(getObject(operation, 'responses')).forEach(([code, response]) => {
+          if (code.startsWith('x-')) return;
+          addContent(response, ['paths', pathname, 'responses', code]);
+        });
+      });
+    });
+    entries(schemas).forEach(([name]) => add(schemas, name, ['components', 'schemas', name]));
+    return locations;
+  };
+
   /**
    * A schema that has a way back to itself which none of the rules above extracted (an array whose
    * items are the array, a map of maps) would leave the document cyclic. It is given a name, and
@@ -576,20 +627,23 @@ const flattenSchemas = (
    * into another resource is left as it is.
    */
   const breakCycles = (): boolean => {
-    const targets = new Set<Element>();
-    const done = new Set<Element>();
-    const onPath = new Set<Element>();
+    const locations = schemaLocations();
 
-    const find = (element: Element) => {
-      onPath.add(element);
-      children(element).forEach(([, child]) => {
-        if (onPath.has(child)) targets.add(child);
-        else if (!done.has(child)) find(child);
-      });
-      onPath.delete(element);
+    // the schemas that are reached again from inside themselves
+    const targets: Element[] = [];
+    const done = new Set<Element>();
+    const find = (element: Element, ancestors: Element[]) => {
+      const ancestor = ancestors.find((candidate) => isSame(candidate, element));
+      if (ancestor !== undefined) {
+        if (!targets.includes(ancestor)) targets.push(ancestor);
+        return;
+      }
+      if (done.has(element)) return;
       done.add(element);
+      children(element).forEach(([, child]) => find(child, [...ancestors, element]));
     };
-    find(openApiElement);
+    locations.forEach(({ holder, key }) => find(get(holder, key as string)!, []));
+    if (targets.length === 0) return false;
 
     interface Slot {
       readonly holder: Element;
@@ -598,50 +652,51 @@ const flattenSchemas = (
       readonly segments: string[];
       readonly back: boolean;
     }
-    const slots = new Map<Schema, Slot[]>();
-    targets.forEach((target) => {
-      if (isSchemaObject(target)) slots.set(target, []);
-    });
-    if (slots.size === 0) return false;
-
+    const slots = new Map<Element, Slot[]>(targets.map((target) => [target, []]));
     const visited = new Set<Element>();
-    const path = new Set<Element>();
-    const collect = (element: Element, segments: string[], scope: Element | undefined) => {
+    const collect = (
+      holder: Element,
+      key: string | number,
+      element: Element,
+      segments: string[],
+      scope: Element | undefined,
+      ancestors: Element[],
+    ) => {
+      const target = targets.find((candidate) => isSame(candidate, element));
+      const back = ancestors.some((ancestor) => isSame(ancestor, element));
+      if (target !== undefined) slots.get(target)!.push({ holder, key, scope, segments, back });
+      if (back || visited.has(element)) return;
       visited.add(element);
-      path.add(element);
       const inner = identified(element) ? element : scope;
-      children(element).forEach(([key, child]) => {
-        const here = [...segments, String(key)];
-        slots.get(child as Schema)?.push({
-          holder: element,
-          key,
-          scope: inner,
-          segments: here,
-          back: path.has(child),
-        });
-        if (!visited.has(child)) collect(child, here, inner);
+      children(element).forEach(([childKey, child]) => {
+        const here = [...segments, String(childKey)];
+        collect(element, childKey, child, here, inner, [...ancestors, element]);
       });
-      path.delete(element);
     };
-    collect(openApiElement, [], undefined);
+    locations.forEach(({ holder, key, segments }) => {
+      collect(holder, key, get(holder, key as string)!, segments, undefined, []);
+    });
 
     let changed = false;
     slots.forEach((list, target) => {
       if (list.length === 0) return;
-      const component = entries(schemas).find(([, value]) => value === target);
-      let name = extracted.get(target) ?? component?.[0];
+      const component = entries(schemas).find(([, value]) => isSame(value!, target));
+      let name = extracted.get(target as Schema) ?? component?.[0];
       const moves = name === undefined;
       if (name === undefined) {
         // what is inside a resource of its own can't be reached from components
         if (list[0].scope !== undefined) return;
-        name = store(resolveModelName(target, cycleName(list[0].segments)), target);
+        name = store(
+          resolveModelName(target as Schema, cycleName(list[0].segments)),
+          target as Schema,
+        );
       }
 
       list.forEach((slot) => {
         if (!moves && !slot.back) return;
         let reference: ObjectElement;
         if (slot.scope === undefined) reference = makeRef(name!);
-        else if (slot.scope === target) reference = adapter.createSchemaReference('#');
+        else if (isSame(slot.scope, target)) reference = adapter.createSchemaReference('#');
         else return;
         (slot.holder as ObjectElement).set(slot.key as string, reference);
         changed = true;

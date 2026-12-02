@@ -470,7 +470,7 @@ const flattenSchemas = (
 
   const flattenPaths = () => {
     entries(getObject(openApiElement, 'paths')).forEach(([pathname, pathItem]) => {
-      if (!isObjectElement(pathItem)) return;
+      if (pathname.startsWith('x-') || !isObjectElement(pathItem)) return;
       adapter.operations(pathItem).forEach((operation) => {
         flattenBody(pathname, get(operation, 'requestBody'));
         flattenParams(pathname, get(operation, 'parameters'));

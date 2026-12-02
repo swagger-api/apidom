@@ -275,6 +275,7 @@ const flattenSchemas = (
 
   const flattenPaths = () => {
     entries(getObject(swaggerElement, 'paths')).forEach(([pathname, pathItem]) => {
+      if (pathname.startsWith('x-')) return;
       operationFields
         .map((field) => get(pathItem, field))
         .filter(isObjectElement)

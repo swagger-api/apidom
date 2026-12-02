@@ -1178,6 +1178,43 @@ describe('refractor', function () {
           });
         });
 
+        specify('should end a cycle inside it in a reference relative to it', async function () {
+          const yaml = `
+            openapi: 3.2.0
+            paths:
+              /nodes:
+                get:
+                  responses:
+                    '200':
+                      description: ok
+                      content:
+                        application/json:
+                          schema:
+                            $id: https://example.com/resource
+                            type: object
+                            properties:
+                              root:
+                                type: object
+                                properties:
+                                  child: {}
+          `;
+          const value = await flattenCyclic(yaml, (openApiElement) => {
+            const root = responseSchema(openApiElement)
+              .get('properties')
+              .get('root') as ObjectElement;
+            root.get('properties').set('child', root);
+          });
+
+          // it stays where it is: a reference to components would not resolve inside the resource
+          expect(value.components.schemas.inline_response_200).to.deep.equal({
+            $id: 'https://example.com/resource',
+            type: 'object',
+            properties: {
+              root: { type: 'object', properties: { child: { $ref: '#/properties/root' } } },
+            },
+          });
+        });
+
         specify(
           'should end a cycle back to a copy of it in a reference to the resource',
           async function () {

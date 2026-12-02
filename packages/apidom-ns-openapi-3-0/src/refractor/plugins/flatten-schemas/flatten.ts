@@ -480,6 +480,11 @@ const flattenSchemas = (
         const inner = items(model);
         if (!isObjectSchema(inner)) return;
         if (hasProperties(inner)) {
+          // swagger-parser leaves the properties of the items inline until a second run
+          flattenProperties(
+            getObject(inner, 'properties')!,
+            resolveModelName(inner, `${modelName}_inner`),
+          );
           const name = resolveModelName(inner, `${modelName}_inner`);
           model.set('items', extract(inner, name, { match: true, extensions: false }));
         } else if (isComposed(inner) && flattenComposedSchemas) {

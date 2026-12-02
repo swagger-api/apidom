@@ -250,7 +250,7 @@ const flattenSchemas = (
 
   const flattenResponses = (pathname: string, responses: Element | undefined) => {
     entries(isObjectElement(responses) ? responses : undefined).forEach(([key, response]) => {
-      if (!isSchemaObject(response)) return;
+      if (key.startsWith('x-') || !isSchemaObject(response)) return;
       const property = get(response, 'schema');
       if (!isSchemaObject(property)) return;
 

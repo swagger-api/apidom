@@ -1,0 +1,30 @@
+openapi: 3.2.0
+info: {title: discriminator, version: '1'}
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: ./ext.yaml#/components/schemas/Pet
+  /others:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: ./ext.yaml#/components/schemas/Pet
+                discriminator:
+                  propertyName: kind
+                  mapping:
+                    entry: '#/components/schemas/Cat'
+components:
+  schemas:
+    Cat:
+      type: string
+      enum: [entry-cat]

@@ -4,6 +4,7 @@ import {
   isOpenApi3_0Element,
   isReferenceElement,
   isSchemaElement,
+  isDiscriminatorElement,
   ReferenceElement,
   isPathItemElement,
   refractorPluginFlattenSchemas,
@@ -30,6 +31,7 @@ const toolkit: FlattenToolkit = {
   isReference: (element: Element) =>
     isReferenceElement(element) ||
     (isPathItemElement(element) && (element as ObjectElement).hasKey('$ref')),
+  isDiscriminator: (element: Element) => isDiscriminatorElement(element),
   isSchema: (element: Element) => isSchemaElement(element),
   createSchemaReference: (uri: string) => {
     const referenceElement = new ReferenceElement({ $ref: uri });

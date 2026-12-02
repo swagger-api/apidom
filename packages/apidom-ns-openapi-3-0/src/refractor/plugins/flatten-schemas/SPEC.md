@@ -9,13 +9,19 @@ depends-on: [apidom-core]
 
 ## Responsibility
 
-`refractorPluginFlattenSchemas({ skipMatches, flattenComposedSchemas })`, exported by apidom-ns-openapi-2, -3-0, -3-1 and -3-2, is the ApiDOM version of swagger-parser's `flatten` option (`InlineModelResolver`). It moves inline schemas to named definitions (`components/schemas` in OAS 3, `definitions` in OAS 2) and replaces them with references. Tools that need every model schema to have a name use it, for example code generators. It is opt-in like every refractor plugin, does no I/O and is idempotent. Resolving external references first is the job of apidom-reference (`flatten`).
+`refractorPluginFlattenSchemas({ skipMatches, flattenComposedSchemas })`, exported by apidom-ns-openapi-2, -3-0, -3-1 and -3-2 (apidom-ns-openapi-2 takes `skipMatches` only, see Decisions), is the ApiDOM version of swagger-parser's `flatten` option (`InlineModelResolver`). It moves inline schemas to named definitions (`components/schemas` in OAS 3, `definitions` in OAS 2) and replaces them with references. Tools that need every model schema to have a name use it, for example code generators. It is opt-in like every refractor plugin, does no I/O and is idempotent. Resolving external references first is the job of apidom-reference (`flatten`).
 
 ## Contract
 
 - It runs once, when the root element (`SwaggerElement`, `OpenApi3_xElement`) is left. Refracting a fragment changes nothing.
 - What is extracted, and the names (`title`, else `inline_response_<code>`, `<path>_body`, `<parameter name>`, `<Parent>_<property>`, `<Model>_inner`, with `_<n>` added on collision), follow swagger-parser: the v3 module for OAS 3.x, the 1.x module for OAS 2.0. Operations are read in swagger-core's order. That order decides the collision suffixes. Only the operations under `paths` and the component schemas / definitions are walked.
 - Existing references are never resolved or followed. Structurally identical extracted schemas (same `toValue`) share one definition unless `skipMatches` is set. As in swagger-parser, a schema's signature is taken when it is extracted.
+- Deduplication applies only where swagger-parser looks for a match: nested properties, array items with properties, map values, and response schemas. It never applies to the following, so `skipMatches` makes no difference there:
+  - request body schemas and parameter schemas themselves (not the items of an array);
+  - members of `allOf`/`anyOf`/`oneOf` extracted with `flattenComposedSchemas`;
+  - composed array items extracted with `flattenComposedSchemas`.
+
+  Each of these is always stored as its own definition, but its signature is still registered, so a later site that does look for a match can reuse it.
 - Cyclic schemas, as left by dereferencing circular references, are flattened into a serializable document. A schema reached again is not extracted a second time; it becomes a `$ref` to its first extraction. Dereferencing transcludes a shallow copy that shares its members with the referenced schema, so a copy and its origin count as the same schema. Signatures write a cycle as the distance to the element it returns to, so identical cyclic schemas still match.
 - Internal references (`$ref`, and in OAS 3 `discriminator.mapping`) that pointed at or into a moved schema are rewritten to its new location. This also covers a schema dropped in favour of an identical one.
 
@@ -23,6 +29,7 @@ depends-on: [apidom-core]
 
 - One OAS 3.x core (`flattenSchemas` + `FlattenSchemasAdapter`) lives in ns-openapi-3-0, and 3-1/3-2 supply only an adapter: the reference element (3.0 `ReferenceElement` with `referenced-element: schema`, 3.1+ `SchemaElement` with `$ref`) and the operations (3.2 adds `query`, then `additionalOperations`). The core reads schemas through generic `ObjectElement` access, so it works for 3.0 Schema and 2020-12 elements alike. A `type` array that contains `object` counts as an object.
 - OAS 2.0 has its own port in ns-openapi-2. Its JSON Pointer rewrite helper (`pointers.ts`) is a copy of the 3-0 one, because ns-openapi-2 does not depend on any 3.x namespace.
+- `flattenComposedSchemas` is an OAS 3.x option only. swagger-parser 1.x, the reference for OAS 2.0, has no such option (its `InlineModelResolver` only has `skipMatches`), so the OAS 2.0 plugin takes `skipMatches` only and never extracts `allOf` members.
 - Names are a compatibility contract, so swagger-parser's naming quirks are copied too:
   - With `flattenComposedSchemas`, each member name builds on the previous member's resolved name (`petsAllOf_2`, then `petspetsAllOf_2_3`).
   - Once a media type of a response is a map, the response key gets an `inline_response_map` prefix, which also names the later media types of that response (`inline_response_inline_response_map200`).

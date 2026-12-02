@@ -14,8 +14,8 @@ import {
  * Before flattening, every internal reference (`#/...`) is evaluated to the chain of elements on
  * its JSON Pointer path. After flattening, the deepest element of that chain still present in the
  * document gives its new location; an element replaced by a reference to an identical, already
- * extracted schema gives that schema's location. The reference is rewritten only if the location
- * changed.
+ * extracted schema, or a part of it, gives the location of the corresponding element of that
+ * schema, wherever it ended up. The reference is rewritten only if the location changed.
  */
 
 type Token = string;
@@ -110,8 +110,8 @@ const indexPointers = (root: Element): Map<Element, Token[]> => {
  * @public
  */
 export interface ReferenceTracker {
-  /** Records that an extracted schema was dropped in favour of an identical one. */
-  replaced(element: Element, tokens: Token[]): void;
+  /** Records that an extracted schema was dropped in favour of an identical, retained one. */
+  replaced(element: Element, retained: Element): void;
   /** Rewrites the tracked references whose target moved. */
   rewrite(): void;
 }
@@ -125,7 +125,7 @@ export const trackReferences = (
   isDiscriminator: (element: Element) => boolean,
 ): ReferenceTracker => {
   const tracked: TrackedReference[] = [];
-  const replacements = new Map<Element, Token[]>();
+  const counterparts = new Map<Element, Element>();
   const seen = new Set<Element>();
 
   const track = (holder: ObjectElement, field: string, value: Element | undefined) => {
@@ -167,16 +167,46 @@ export const trackReferences = (
   collect(root);
 
   return {
-    replaced(element, tokens) {
-      replacements.set(element, tokens);
+    replaced(element, retained) {
+      // identical schemas have the same shape, so their elements correspond one to one
+      const pair = (dropped: Element, kept: Element) => {
+        if (counterparts.has(dropped)) return;
+        counterparts.set(dropped, kept);
+        if (isObjectElement(dropped) && isObjectElement(kept)) {
+          dropped.content.forEach((member) => {
+            if (!isMemberElement(member) || member.value === undefined) return;
+            const other = kept.get(toValue(member.key) as string);
+            if (other !== undefined) pair(member.value as Element, other);
+          });
+        } else if (isArrayElement(dropped) && isArrayElement(kept)) {
+          dropped.content.forEach((item, i) => {
+            const other = kept.get(i);
+            if (other !== undefined) pair(item as Element, other);
+          });
+        }
+      };
+      pair(element, retained);
     },
     rewrite() {
       if (tracked.length === 0) return;
       const index = indexPointers(root);
 
+      /** Where an element is now: its own location, or that of its retained counterpart. */
+      const locate = (element: Element): Token[] | undefined => {
+        const visited = new Set<Element>();
+        let current: Element | undefined = element;
+        while (current !== undefined && !visited.has(current)) {
+          const tokens = index.get(current);
+          if (tokens !== undefined) return tokens;
+          visited.add(current);
+          current = counterparts.get(current);
+        }
+        return undefined;
+      };
+
       tracked.forEach(({ holder, field, original, steps }) => {
         for (let i = steps.length - 1; i >= 0; i -= 1) {
-          const base = index.get(steps[i].element) ?? replacements.get(steps[i].element);
+          const base = locate(steps[i].element);
           if (base !== undefined) {
             const rest = steps.slice(i + 1).map(({ token }) => token as Token);
             const fragment = toFragment([...base, ...rest]);

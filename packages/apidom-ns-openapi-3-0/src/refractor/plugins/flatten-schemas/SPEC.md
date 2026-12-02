@@ -24,12 +24,12 @@ depends-on: [apidom-core]
 
   Each of these is always stored as its own definition, but its signature is still registered, so a later site that does look for a match can reuse it.
 - Cyclic schemas, as left by dereferencing circular references, are flattened into a serializable document. A schema reached again is not extracted a second time; it becomes a `$ref` to its first extraction. Dereferencing transcludes a shallow copy that shares its members with the referenced schema, so a copy and its origin count as the same schema. Signatures write a cycle as the distance to the element it returns to, so identical cyclic schemas still match.
-- Internal references (`$ref`, and in OAS 3 `discriminator.mapping`) that pointed at or into a moved schema are rewritten to its new location. This also covers a schema dropped in favour of an identical one.
+- Internal references (`$ref`, and in OAS 3 `discriminator.mapping`) that pointed at or into a moved schema are rewritten to its new location. This also covers a schema dropped in favour of an identical one: a reference into the dropped schema follows the matching part of the retained schema, also when that part is extracted later.
 
 ## Decisions
 
 - One OAS 3.x core (`flattenSchemas` + `FlattenSchemasAdapter`) lives in ns-openapi-3-0, and 3-1/3-2 supply only an adapter: the reference element (3.0 `ReferenceElement` with `referenced-element: schema`, 3.1+ `SchemaElement` with `$ref`) and the operations (3.2 adds `query`, then `additionalOperations`). The core reads schemas through generic `ObjectElement` access, so it works for 3.0 Schema and 2020-12 elements alike. A `type` array that contains `object` counts as an object.
-- OAS 2.0 has its own port in ns-openapi-2. Its JSON Pointer rewrite helper (`pointers.ts`) is a copy of the 3-0 one, because ns-openapi-2 does not depend on any 3.x namespace.
+- OAS 2.0 has its own port in ns-openapi-2. Its JSON Pointer rewrite helper (`pointers.ts`) is a copy of the 3-0 one, because ns-openapi-2 does not depend on any 3.x namespace. It lacks the tracking of the parts of a dropped schema: OAS 2.0 flattens the properties of a schema before deduplicating it, so nothing is extracted from a retained schema later, and no failing case is known.
 - `flattenComposedSchemas` is an OAS 3.x option only. swagger-parser 1.x, the reference for OAS 2.0, has no such option (its `InlineModelResolver` only has `skipMatches`), so the OAS 2.0 plugin takes `skipMatches` only and never extracts `allOf` members.
 - Names are a compatibility contract, so swagger-parser's naming quirks are copied too:
   - With `flattenComposedSchemas`, each member name builds on the previous member's resolved name (`petsAllOf_2`, then `petspetsAllOf_2_3`).

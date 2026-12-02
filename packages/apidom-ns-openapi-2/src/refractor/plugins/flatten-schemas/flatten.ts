@@ -308,6 +308,11 @@ const flattenSchemas = (
       } else if (isArray(model)) {
         const inner = items(model);
         if (!isObjectWithProperties(inner)) return;
+        // swagger-parser leaves the properties of the items inline until a second run
+        flattenProperties(
+          getObject(inner, 'properties'),
+          resolveModelName(inner, `${modelName}_inner`),
+        );
         const name = resolveModelName(inner, `${modelName}_inner`);
         model.set('items', extract(modelFromProperty(inner, name), name));
       } else {

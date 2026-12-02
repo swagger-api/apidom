@@ -339,6 +339,42 @@ describe('refractor', function () {
         ]);
       });
 
+      specify('should flatten properties of array items of component schemas', async function () {
+        const value = toValue(
+          await flatten(`
+            openapi: 3.1.0
+            components:
+              schemas:
+                Pets:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      owner:
+                        type: object
+                        properties:
+                          name:
+                            type: string
+          `),
+        );
+
+        expect(value.components.schemas).to.deep.equal({
+          Pets: { type: 'array', items: { $ref: '#/components/schemas/Pets_inner' } },
+          Pets_inner: {
+            type: 'object',
+            properties: { owner: { $ref: '#/components/schemas/Pets_inner_owner' } },
+          },
+          Pets_inner_owner: { type: 'object', properties: { name: { type: 'string' } } },
+        });
+        expect(
+          toValue(
+            OpenApi3_1Element.refract(value, {
+              plugins: [refractorPluginFlattenSchemas()],
+            }),
+          ),
+        ).to.deep.equal(value);
+      });
+
       context('given identical inline schemas', function () {
         const yaml = `
           openapi: 3.1.0

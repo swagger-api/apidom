@@ -651,6 +651,76 @@ describe('refractor', function () {
         },
       );
 
+      specify(
+        'should pair a dropped schema with the shape the retained one was extracted in',
+        async function () {
+          const value = toValue(
+            await flatten(
+              `
+            openapi: 3.0.4
+            paths:
+              /a:
+                get:
+                  responses:
+                    '200':
+                      description: a
+                      content:
+                        application/json:
+                          schema:
+                            type: object
+                            allOf:
+                              - $ref: '#/components/schemas/Base'
+                            properties:
+                              owner:
+                                type: object
+                                properties:
+                                  name:
+                                    type: string
+              /b:
+                get:
+                  responses:
+                    '200':
+                      description: b
+                      content:
+                        application/json:
+                          schema:
+                            type: object
+                            properties:
+                              p:
+                                type: object
+                                allOf:
+                                  - $ref: '#/components/schemas/Base'
+                                properties:
+                                  owner:
+                                    type: object
+                                    properties:
+                                      name:
+                                        type: string
+              /c:
+                get:
+                  parameters:
+                    - name: q
+                      in: query
+                      schema:
+                        $ref: '#/paths/~1b/get/responses/200/content/application~1json/schema/properties/p/properties/owner/properties/name'
+                  responses:
+                    '200':
+                      description: c
+            components:
+              schemas:
+                Base:
+                  type: object
+          `,
+              { flattenComposedSchemas: true },
+            ),
+          );
+
+          expect(value.paths['/c'].get.parameters[0].schema).to.deep.equal({
+            $ref: '#/components/schemas/inline_response_200_owner/properties/name',
+          });
+        },
+      );
+
       context('given identical inline schemas', function () {
         const yaml = `
           openapi: 3.0.4

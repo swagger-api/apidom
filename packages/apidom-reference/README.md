@@ -2391,7 +2391,7 @@ Flattening happens in two steps:
 The `resolve` and `dereference` options (resolvers, `resolverOpts`, `maxDepth`, `circular`, …) apply to step 1.
 
 Circular external references produce a serializable result. With `circular: 'ignore'` (the default) or `'replace'`, the reference that closes a cycle becomes a `$ref` to the extracted schema, e.g. `Node.children.items` becomes a `$ref` to the schema extracted for `Node`. A custom `circularReplacer` result is kept as it is. With `'error'`, flatten throws a `FlattenError`.
-Every file is read only once per flatten run.
+Every file is read only once per flatten run. A `dereference.refSet` in the options is ignored: each external reference is dereferenced with a `ReferenceSet` of its own.
 
 ```js
 import { flatten } from '@swagger-api/apidom-reference';

@@ -13,6 +13,7 @@ import {
 
 import File from '../../../File.ts';
 import FlattenStrategy, { FlattenStrategyOptions } from '../FlattenStrategy.ts';
+import { resolveSchema$refField } from '../../../dereference/strategies/openapi-3-1/util.ts';
 import { flattenDocument, type FlattenToolkit } from '../../util.ts';
 import type { ReferenceOptions } from '../../../options/index.ts';
 
@@ -29,6 +30,11 @@ const toolkit: FlattenToolkit = {
     isReferenceElement(element) ||
     ((isPathItemElement(element) || isSchemaElement(element)) &&
       (element as ObjectElement).hasKey('$ref')),
+  // a Schema `$ref` resolves against the `$id` of the schemas around it
+  resolveReference: (element: Element, baseURI: string) =>
+    isSchemaElement(element) && element.meta.hasKey('ancestorsSchemaIdentifiers')
+      ? resolveSchema$refField(baseURI, element)
+      : undefined,
   plugin: refractorPluginFlattenSchemas,
   createToolbox,
   keyMap,

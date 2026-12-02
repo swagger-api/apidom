@@ -1,3 +1,4 @@
+import { identity } from 'ramda';
 import {
   Element,
   ObjectElement,
@@ -13,6 +14,8 @@ import {
 } from '@swagger-api/apidom-core';
 
 import File from '../File.ts';
+import Reference from '../Reference.ts';
+import ReferenceSet from '../ReferenceSet.ts';
 import Resolver from '../resolve/resolvers/Resolver.ts';
 import { dereferenceApiDOM } from '../dereference/index.ts';
 import { merge as mergeOptions } from '../options/util.ts';
@@ -31,6 +34,12 @@ export interface FlattenToolkit {
   isReference(element: Element): boolean;
   /** The namespace's `refractorPluginFlattenSchemas`. */
   plugin(options: FlattenStrategyOpts): RefractorPlugin;
+  /**
+   * The URI a reference points to, including its fragment, when it depends on more than the
+   * document it is in, for example on the `$id` of the schemas around a Schema `$ref`. When
+   * absent, or when it returns `undefined`, the `$ref` is resolved against the document.
+   */
+  resolveReference?(element: Element, baseURI: string): string | undefined;
   createToolbox(): unknown;
   readonly keyMap: Record<string, string[]>;
   getNodeType(element: Element): string | undefined;
@@ -83,37 +92,56 @@ interface Occurrence {
   readonly uri: string;
 }
 
+const resolveURI = (
+  element: ObjectElement,
+  baseURI: string,
+  resolveReference: FlattenToolkit['resolveReference'],
+): string | undefined => {
+  const $ref = element.get('$ref');
+  if (!isStringElement($ref)) return undefined;
+
+  const scoped = resolveReference?.(element, baseURI);
+  if (scoped !== undefined) return scoped;
+
+  const value = toValue($ref) as string;
+  const retrievalURI = url.resolve(baseURI, url.sanitize(url.stripHash(value)));
+  const hashIndex = value.indexOf('#');
+  return hashIndex === -1 ? retrievalURI : `${retrievalURI}${value.slice(hashIndex)}`;
+};
+
 /**
- * Finds the references of the document that point into another document.
+ * Finds the references of the document that point into another document. References to the same
+ * target are grouped only when they are equal, because what a reference carries besides `$ref`
+ * (sibling keywords, `description`, `summary`) is merged into the element it is replaced with.
  */
 const collectExternalReferences = (
   root: Element,
   baseURI: string,
-  isReference: (element: Element) => boolean,
+  toolkit: Pick<FlattenToolkit, 'isReference' | 'resolveReference'>,
 ): Map<string, Occurrence[]> => {
   const groups = new Map<string, Occurrence[]>();
   const documentURI = url.stripHash(baseURI);
+  const seen = new Set<Element>();
 
   const visit = (element: Element, holder: Element | undefined, key: string | number) => {
-    if (isObjectElement(element) && isReference(element) && holder !== undefined) {
-      const $ref = element.get('$ref');
-      if (isStringElement($ref)) {
-        const value = toValue($ref) as string;
-        const retrievalURI = url.resolve(baseURI, url.sanitize(url.stripHash(value)));
-        if (retrievalURI !== documentURI) {
-          const hashIndex = value.indexOf('#');
-          const uri = hashIndex === -1 ? retrievalURI : `${retrievalURI}${value.slice(hashIndex)}`;
-          const groupKey = JSON.stringify([
-            element.element,
-            toValue(element.meta.get('referenced-element')),
-            uri,
-          ]);
-          if (!groups.has(groupKey)) groups.set(groupKey, []);
-          groups.get(groupKey)!.push({ holder, key, element, uri });
-          return;
-        }
+    if (isObjectElement(element) && toolkit.isReference(element) && holder !== undefined) {
+      const uri = resolveURI(element, baseURI, toolkit.resolveReference);
+      if (uri !== undefined && url.stripHash(uri) !== documentURI) {
+        const groupKey = JSON.stringify([
+          element.element,
+          toValue(element.meta.get('referenced-element')),
+          uri,
+          toValue(element),
+        ]);
+        if (!groups.has(groupKey)) groups.set(groupKey, []);
+        groups.get(groupKey)!.push({ holder, key, element, uri });
+        return;
       }
     }
+
+    // already dereferenced ApiDOM can be cyclic
+    if (seen.has(element)) return;
+    seen.add(element);
 
     if (isObjectElement(element)) {
       element.content.forEach((member) => {
@@ -149,8 +177,8 @@ const withFragment = (uri: string, $ref: string) => {
  * target is put back in its place, so the plugin sees the cycle as with `'ignore'` and turns it
  * into a `$ref` to the extracted schema. Transcluded elements are found by the URI of the
  * reference they replaced: references collected from the entry document, and `ref-origin` /
- * `ref-fields` metadata for the nested ones. A RefElement without a known target, and anything a
- * custom `circularReplacer` returns, are left as they are.
+ * `ref-fields` metadata for the nested ones. A RefElement without a known target is left as it
+ * is. This is not done at all with a custom `circularReplacer`, whose results are the caller's.
  */
 const restoreCycles = (root: Element, transcluded: Map<string, Element>) => {
   const targets = new Map(transcluded);
@@ -200,6 +228,61 @@ const restoreCycles = (root: Element, transcluded: Map<string, Element>) => {
   });
 };
 
+const ROOT_NAME = '__apidom-flatten-root__';
+
+const hasCustomCircularReplacer = (options: ReferenceOptions) =>
+  options.dereference.circularReplacer !== identity ||
+  Object.values(options.dereference.strategyOpts ?? {}).some(
+    (strategyOpts: any) => strategyOpts?.circularReplacer !== undefined,
+  );
+
+/**
+ * Dereferences one external reference. The reference is the root of its own ReferenceSet, which
+ * lives next to the real URI of the entry document, so references back into the entry resolve
+ * against the whole document. A ReferenceSet given in the options is never used: it would be
+ * looked up by the entry URI instead of the reference.
+ */
+const dereferenceReference = async (
+  element: ObjectElement,
+  entry: ParseResultElement,
+  entryURI: string,
+  options: ReferenceOptions,
+): Promise<Element> => {
+  const rootURI = url.resolve(entryURI, ROOT_NAME);
+  const root = new ParseResultElement([cloneDeep(element)]);
+  root.get(0).classes.push('result');
+
+  // the entry is changed by dereferencing, so it is cloned when first needed
+  let entryClone: ParseResultElement | undefined;
+  const entryReference = new Reference({ uri: entryURI, value: entry });
+  Object.defineProperty(entryReference, 'value', {
+    configurable: true,
+    enumerable: true,
+    get: () => {
+      entryClone ??= cloneDeep(entry);
+      return entryClone;
+    },
+  });
+
+  const refSet = new ReferenceSet();
+  refSet.add(new Reference({ uri: rootURI, value: root }));
+  refSet.add(entryReference);
+
+  // not merged: a ReferenceSet is a class instance, which merging would turn into a plain object
+  const merged = mergeOptions(options, { resolve: { baseURI: rootURI } });
+  const dereferenceOptions = {
+    ...merged,
+    dereference: { ...merged.dereference, refSet, immutable: false },
+  };
+
+  try {
+    const dereferenced = await dereferenceApiDOM(root, dereferenceOptions);
+    return (dereferenced as unknown as ParseResultElement).get(0);
+  } finally {
+    refSet.clean();
+  }
+};
+
 /**
  * Flattens an OpenAPI document: every external reference is dereferenced on its own (references
  * inside the external document resolve against that document) and transcluded, then the
@@ -214,10 +297,11 @@ export const flattenDocument = async (
   const api = parseResult.api ?? parseResult.result;
   if (api === undefined) return parseResult;
 
-  const groups = collectExternalReferences(api, file.uri, toolkit.isReference);
+  const groups = collectExternalReferences(api, file.uri, toolkit);
+  const entryURI = url.sanitize(url.stripHash(file.uri));
   const dereferenceOptions = mergeOptions(options, {
     parse: { mediaType: toolkit.mediaType },
-    resolve: { baseURI: file.uri, resolvers: memoizeResolvers(options.resolve.resolvers) },
+    resolve: { resolvers: memoizeResolvers(options.resolve.resolvers) },
   });
 
   const transcluded = new Map<string, Element>();
@@ -225,14 +309,21 @@ export const flattenDocument = async (
   // one target at a time keeps the order of the files read deterministic
   for (const occurrences of groups.values()) {
     // eslint-disable-next-line no-await-in-loop
-    const dereferenced = await dereferenceApiDOM(occurrences[0].element, dereferenceOptions);
+    const dereferenced = await dereferenceReference(
+      occurrences[0].element,
+      parseResult,
+      entryURI,
+      dereferenceOptions,
+    );
     if (!transcluded.has(occurrences[0].uri)) transcluded.set(occurrences[0].uri, dereferenced);
     occurrences.forEach((occurrence, index) => {
       replace(occurrence, index === 0 ? dereferenced : cloneDeep(dereferenced));
     });
   }
 
-  if (options.dereference.circular === 'replace') restoreCycles(api, transcluded);
+  if (options.dereference.circular === 'replace' && !hasCustomCircularReplacer(options)) {
+    restoreCycles(api, transcluded);
+  }
 
   dispatchRefractorPlugins(api, [toolkit.plugin(options.flatten?.strategyOpts ?? {})], {
     toolboxCreator: toolkit.createToolbox,

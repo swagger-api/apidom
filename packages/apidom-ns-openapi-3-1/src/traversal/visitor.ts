@@ -1,5 +1,7 @@
 import { keyMap as keyMapBase, isElement, Element } from '@swagger-api/apidom-core';
 
+const nodeTypeCache = new Map<string, string>();
+
 /**
  * @public
  */
@@ -7,7 +9,14 @@ export const getNodeType = <T extends Element>(element: T): string | undefined =
   if (!isElement(element)) {
     return undefined;
   }
-  return `${element.element.charAt(0).toUpperCase() + element.element.slice(1)}Element`;
+
+  const name = element.element;
+  let nodeType = nodeTypeCache.get(name);
+  if (nodeType === undefined) {
+    nodeType = `${name.charAt(0).toUpperCase() + name.slice(1)}Element`;
+    nodeTypeCache.set(name, nodeType);
+  }
+  return nodeType;
 };
 
 /**

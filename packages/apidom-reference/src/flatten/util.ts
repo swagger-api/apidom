@@ -137,12 +137,16 @@ const signatureOf = (element: Element, ancestors: Element[] = []): unknown => {
 
   if (isObjectElement(element)) {
     ancestors.push(element);
-    const signature: Record<string, unknown> = {};
-    element.content.forEach((member) => {
-      if (isMemberElement(member) && member.value !== undefined) {
-        signature[String(toValue(member.key))] = signatureOf(member.value as Element, ancestors);
-      }
-    });
+    // fromEntries defines the properties: assigning one named `__proto__` would set the prototype
+    const signature = Object.fromEntries(
+      element.content
+        .filter(isMemberElement)
+        .filter((member) => member.value !== undefined)
+        .map((member) => [
+          String(toValue(member.key)),
+          signatureOf(member.value as Element, ancestors),
+        ]),
+    );
     ancestors.pop();
     return signature;
   }

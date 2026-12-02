@@ -648,6 +648,24 @@ describe('flatten', function () {
         });
       });
 
+      context('given references to the same target with a property named __proto__', function () {
+        specify('should keep the siblings of each of them', async function () {
+          const parseResult = await flatten(fixture('proto-property'));
+          // toValue would lose the property, which assigning __proto__ turns into a prototype
+          const typeOf = (name: string) =>
+            toValue(
+              evaluate(parseResult.api!, `/components/schemas/${name}/properties/__proto__/type`),
+            );
+
+          assert.deepEqual(
+            Object.keys(toValue(evaluate(parseResult.api!, '/components/schemas'))),
+            ['inline_response_200', 'inline_response_201'],
+          );
+          assert.strictEqual(typeOf('inline_response_200'), 'string');
+          assert.strictEqual(typeOf('inline_response_201'), 'integer');
+        });
+      });
+
       context('given circular external references', function () {
         const circularEntry = path.join(__dirname, 'fixtures', 'circular', 'entry.yaml');
         const schemaOf = (response: any) => response.content['application/json'].schema;

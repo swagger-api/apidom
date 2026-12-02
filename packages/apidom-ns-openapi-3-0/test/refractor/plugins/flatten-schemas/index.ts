@@ -20,6 +20,32 @@ const flatten = async (yaml: string, options: RefractorPluginFlattenSchemasOptio
   }) as OpenApi3_0Element;
 };
 
+const flattenCyclic = async (
+  yaml: string,
+  makeCycle: (openApiElement: OpenApi3_0Element) => void,
+) => {
+  const apiDOM = await parse(dedent(yaml));
+  const openApiElement = OpenApi3_0Element.refract(apiDOM.result) as OpenApi3_0Element;
+  makeCycle(openApiElement);
+  dispatchRefractorPlugins(openApiElement, [refractorPluginFlattenSchemas()], {
+    toolboxCreator: createToolbox,
+    visitorOptions: { keyMap, nodeTypeGetter: getNodeType },
+  });
+  // serializable: no cyclic structure left
+  return JSON.parse(JSON.stringify(toValue(openApiElement)));
+};
+
+const responseSchema = (openApiElement: OpenApi3_0Element) =>
+  openApiElement
+    .get('paths')
+    .get('/nodes')
+    .get('get')
+    .get('responses')
+    .get('200')
+    .get('content')
+    .get('application/json')
+    .get('schema') as ObjectElement;
+
 describe('refractor', function () {
   context('plugins', function () {
     context('flatten-schemas', function () {
@@ -990,6 +1016,78 @@ describe('refractor', function () {
         expect(
           value.components.schemas.inline_response_200.properties.children.items,
         ).to.deep.equal({ $ref: '#/components/schemas/inline_response_200' });
+      });
+
+      context('given a schema that contains itself, which no rule extracts', function () {
+        const responseYaml = `
+          openapi: 3.0.4
+          paths:
+            /nodes:
+              get:
+                responses:
+                  '200':
+                    description: ok
+                    content:
+                      application/json:
+                        schema:
+                          type: array
+                          items: {}
+        `;
+
+        specify('should end the cycle of an array in a reference', async function () {
+          const value = await flattenCyclic(responseYaml, (openApiElement) => {
+            const schema = responseSchema(openApiElement);
+            schema.set('items', schema);
+          });
+
+          expect(
+            value.paths['/nodes'].get.responses['200'].content['application/json'].schema,
+          ).to.deep.equal({
+            $ref: '#/components/schemas/inline_response_200',
+          });
+          expect(value.components).to.deep.equal({
+            schemas: {
+              inline_response_200: {
+                type: 'array',
+                items: { $ref: '#/components/schemas/inline_response_200' },
+              },
+            },
+          });
+        });
+
+        specify(
+          'should end the cycle of a component schema in a reference to it',
+          async function () {
+            const yaml = `
+            openapi: 3.0.4
+            components:
+              schemas:
+                Node:
+                  type: array
+                  items: {}
+          `;
+            const value = await flattenCyclic(yaml, (openApiElement) => {
+              const node = (openApiElement.get('components') as ObjectElement)
+                .get('schemas')
+                .get('Node') as ObjectElement;
+              node.set('items', node);
+            });
+
+            expect(value.components.schemas).to.deep.equal({
+              Node: { type: 'array', items: { $ref: '#/components/schemas/Node' } },
+            });
+          },
+        );
+
+        specify('should be idempotent', async function () {
+          const value = await flattenCyclic(responseYaml, (openApiElement) => {
+            const schema = responseSchema(openApiElement);
+            schema.set('items', schema);
+          });
+          const again = toValue(await flatten(JSON.stringify(value)));
+
+          expect(again).to.deep.equal(value);
+        });
       });
 
       specify('should be idempotent', async function () {

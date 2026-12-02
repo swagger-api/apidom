@@ -39,6 +39,7 @@ const adapter: FlattenSchemasAdapter = {
     isReferenceElement(element) ||
     ((isPathItemElement(element) || isSchemaElement(element)) && hasRef(element)),
   isDiscriminator: (element: Element) => isDiscriminatorElement(element),
+  resourceKeyword: '$id',
 };
 
 /**

@@ -12,6 +12,10 @@ import {
   isStringElement,
   toValue,
 } from '@swagger-api/apidom-core';
+import {
+  URIFragmentIdentifier,
+  evaluate as jsonPointerEvaluate,
+} from '@swagger-api/apidom-json-pointer/modern';
 
 import File from '../File.ts';
 import Reference from '../Reference.ts';
@@ -48,6 +52,8 @@ export interface FlattenToolkit {
    */
   resolveIdentifier?(element: Element, baseURI: string): string | undefined;
   createToolbox(): unknown;
+  /** Whether an element is a Discriminator, whose `mapping` values are references nobody follows. */
+  isDiscriminator?(element: Element): boolean;
   /** Whether an element is a Schema, where every reference is a reference to a schema. */
   isSchema(element: Element): boolean;
   /** A reference to a schema, in the form the version's dereference strategy follows. */
@@ -82,18 +88,18 @@ export const withoutFlattenPlugin = (options: ReferenceOptions): ReferenceOption
  * Resolvers that read every file once per flatten run. The per-call clone `readFile` makes of a
  * resolver (carrying `resolverOpts`) inherits from these, so options still reach the resolver.
  */
-const memoizeResolvers = (resolvers: Resolver[]): Resolver[] => {
-  const reads = new Map<string, Promise<Buffer>>();
-  return resolvers.map((resolver) => {
+const memoizeResolvers = (resolvers: Resolver[]): Resolver[] =>
+  resolvers.map((resolver) => {
+    // per instance: resolvers of one kind share a name, and a fallback must not get the
+    // rejection of the resolver before it
+    const reads = new Map<string, Promise<Buffer>>();
     const memoized: Resolver = Object.create(resolver);
     memoized.read = function read(this: Resolver, file: File) {
-      const key = `${resolver.name}:${file.uri}`;
-      if (!reads.has(key)) reads.set(key, resolver.read.call(this, file));
-      return reads.get(key)!;
+      if (!reads.has(file.uri)) reads.set(file.uri, resolver.read.call(this, file));
+      return reads.get(file.uri)!;
     };
     return memoized;
   });
-};
 
 interface Occurrence {
   readonly holder: Element;
@@ -227,24 +233,26 @@ const withFragment = (uri: string, $ref: string) => {
 
 interface Marker extends Occurrence {
   /**
-   * The URI of the resource a reference without fragment identifies. A document, or a schema
-   * with an `$id`, which is not told apart by the URI of the document it is in.
+   * The resource the reference names: a document, or a schema with an `$id`. Without a URI of its
+   * own, a reference inside a schema with an `$id` is relative to it.
    */
-  readonly identity?: string;
+  readonly resourceURI: string;
+  /** What follows the `#`: a JSON Pointer, or nothing. */
+  readonly fragment: string;
+  /** The reference has no URI of its own and is inside a schema with an `$id`. */
+  readonly scoped: boolean;
   /** Whether the marker is inside a Schema, which makes it a reference to a schema. */
   readonly insideSchema: boolean;
 }
-
-const hasFragment = ($ref: string) => {
-  const hashIndex = $ref.indexOf('#');
-  return hashIndex !== -1 && $ref.slice(hashIndex) !== '#';
-};
 
 /**
  * With `dereference.circular: 'replace'`, a cycle ends in a RefElement, with meta `uri` (the
  * document of the target) and `$ref` (the reference as written).
  */
-const scanMarkers = (roots: Element[], toolkit: Pick<FlattenToolkit, 'isSchema'>): Marker[] => {
+const scanMarkers = (
+  roots: Element[],
+  toolkit: Pick<FlattenToolkit, 'isSchema' | 'resolveIdentifier'>,
+): Marker[] => {
   const markers: Marker[] = [];
   const seen = new Set<Element>();
 
@@ -253,6 +261,8 @@ const scanMarkers = (roots: Element[], toolkit: Pick<FlattenToolkit, 'isSchema'>
     holder: Element | undefined,
     key: string | number,
     insideSchema: boolean,
+    origin: string | undefined,
+    resource: string | undefined,
   ) => {
     if (seen.has(element)) return;
     seen.add(element);
@@ -261,24 +271,35 @@ const scanMarkers = (roots: Element[], toolkit: Pick<FlattenToolkit, 'isSchema'>
       const uri = toValue(element.meta.get('uri'));
       const $ref = toValue(element.meta.get('$ref'));
       if (typeof uri === 'string' && typeof $ref === 'string') {
+        const hashIndex = $ref.indexOf('#');
+        const uriPart = hashIndex === -1 ? $ref : $ref.slice(0, hashIndex);
+        const scoped = uriPart === '' && resource !== undefined;
         markers.push({
           holder,
           key,
           element: element as unknown as ObjectElement,
           uri: withFragment(uri, $ref),
-          identity: hasFragment($ref)
-            ? undefined
-            : url.resolve(uri, url.sanitize(url.stripHash($ref))),
+          resourceURI: scoped
+            ? resource!
+            : url.resolve(resource ?? origin ?? uri, url.sanitize(uriPart)),
+          fragment: hashIndex === -1 ? '' : $ref.slice(hashIndex + 1),
+          scoped,
           insideSchema,
         });
       }
       return;
     }
 
+    const ownOrigin = toValue(element.meta.get('ref-origin'));
+    const here = typeof ownOrigin === 'string' ? ownOrigin : origin;
+    const identifier = here === undefined ? undefined : toolkit.resolveIdentifier?.(element, here);
+    const inResource = identifier === undefined ? resource : url.stripHash(identifier);
     const inside = insideSchema || toolkit.isSchema(element);
-    forEachChild(element, (child, childKey) => visit(child, element, childKey, inside));
+    forEachChild(element, (child, childKey) => {
+      visit(child, element, childKey, inside, here, inResource);
+    });
   };
-  roots.forEach((root) => visit(root, undefined, '', false));
+  roots.forEach((root) => visit(root, undefined, '', false, undefined, undefined));
 
   return markers;
 };
@@ -317,19 +338,40 @@ interface DereferencedGroup {
   readonly tree: Element;
   /** The reference that was dereferenced. */
   readonly template: ObjectElement;
+  /** Where it points to, with the fragment. */
+  readonly uri: string;
 }
+
+/** A reference to the URI, of the kind of the template, without what the template carries. */
+const bareReference = (template: ObjectElement, uri: string): ObjectElement => {
+  const reference = cloneDeep(template);
+  reference.keys().forEach((key) => reference.remove(key as string));
+  reference.set('$ref', uri);
+  return reference;
+};
+
+const evaluateFragment = (resource: Element, fragment: string): Element | undefined => {
+  if (fragment === '') return resource;
+  try {
+    return jsonPointerEvaluate(resource, URIFragmentIdentifier.fromURIReference(`#${fragment}`));
+  } catch {
+    return undefined;
+  }
+};
 
 /**
  * Puts the element a cycle ends at back in place of its RefElement, so the plugin sees the cycle
  * as with `'ignore'` and turns it into a `$ref` to the extracted schema.
  *
- * The element is the target dereferenced on its own, found by the URI of the reference, or by
- * the `$id` of the schema for a reference without fragment. What a reference carries besides
- * `$ref` (siblings) must not end up in the cycle, so only a reference without any is used as
- * it is. Any other target, and the end of a chain of references, whose identity the dereference
- * strategies don't leave in the metadata, is dereferenced as a reference of its own: a
- * reference to a schema when the cycle is in a schema, otherwise of the kind that led to it.
- * A RefElement whose target can't be found is left as it is.
+ * The element is the target dereferenced on its own, found by the URI of the reference, or, for a
+ * reference to a schema with an `$id` or relative to the one around it (`#`, `#/$defs/Node`), by
+ * the `$id` and the JSON Pointer in it. What a reference carries besides `$ref` (siblings) must
+ * not end up in the cycle, so only a reference without any is used as it is. Any other target, and
+ * the end of a chain of references, whose identity the dereference strategies don't leave in the
+ * metadata, is dereferenced as a reference of its own: a reference to a schema when the cycle is
+ * in a schema, otherwise of the kind that led to it. So is the resource around a reference
+ * relative to it, when the reference to it had siblings. A RefElement whose target can't be found
+ * is left as it is.
  */
 const restoreCycles = async (
   api: Element,
@@ -338,12 +380,16 @@ const restoreCycles = async (
   toolkit: FlattenToolkit,
   dereferenceTarget: (reference: ObjectElement) => Promise<Element>,
 ) => {
-  const templates = new Map<string, ObjectElement>();
-  const note = (tree: Element, template: ObjectElement) =>
-    scanMarkers([tree], toolkit).forEach(({ uri }) => {
-      if (!templates.has(uri)) templates.set(uri, template);
+  const templates = new Map<string, DereferencedGroup>();
+  const resourceGroups = new Map<string, DereferencedGroup>();
+  const note = (tree: Element, group: DereferencedGroup) =>
+    scanMarkers([tree], toolkit).forEach((marker) => {
+      if (!templates.has(marker.uri)) templates.set(marker.uri, group);
+      if (marker.scoped && !resourceGroups.has(marker.resourceURI)) {
+        resourceGroups.set(marker.resourceURI, group);
+      }
     });
-  groups.forEach(({ tree, template }) => note(tree, template));
+  groups.forEach((group) => note(group.tree, group));
 
   const added: Element[] = [];
   const attempted = new Set<string>();
@@ -351,45 +397,164 @@ const restoreCycles = async (
   for (;;) {
     const identities = collectIdentities([...canonical.values()], toolkit.resolveIdentifier);
     const markers = scanMarkers([api, ...added], toolkit);
-    const targetOf = (marker: Marker) =>
-      (marker.identity === undefined ? undefined : identities.get(marker.identity)) ??
-      canonical.get(marker.uri);
+    const targetOf = (marker: Marker): Element | undefined => {
+      const resource = identities.get(marker.resourceURI);
+      if (resource !== undefined) return evaluateFragment(resource, marker.fragment);
+      return marker.scoped ? undefined : canonical.get(marker.uri);
+    };
+
+    // the resource around a reference relative to it, dereferenced without siblings
+    const scopedMissing = markers.find(
+      (marker) =>
+        marker.scoped &&
+        targetOf(marker) === undefined &&
+        !attempted.has(`resource:${marker.resourceURI}`) &&
+        resourceGroups.has(marker.resourceURI),
+    );
     const missing = markers.find(
       (marker) =>
+        !marker.scoped &&
         targetOf(marker) === undefined &&
         !attempted.has(marker.uri) &&
         templates.has(marker.uri) &&
-        (marker.identity === undefined || marker.identity === url.stripHash(marker.uri)),
+        (marker.fragment !== '' || marker.resourceURI === url.stripHash(marker.uri)),
     );
 
-    if (missing === undefined) {
+    if (scopedMissing !== undefined) {
+      attempted.add(`resource:${scopedMissing.resourceURI}`);
+      const group = resourceGroups.get(scopedMissing.resourceURI)!;
+      // eslint-disable-next-line no-await-in-loop
+      const element = await dereferenceTarget(bareReference(group.template, group.uri));
+      added.push(element);
+      if (!canonical.has(group.uri)) canonical.set(group.uri, element);
+      note(element, group);
+    } else if (missing !== undefined) {
+      attempted.add(missing.uri);
+      const group = templates.get(missing.uri)!;
+      const reference = missing.insideSchema
+        ? toolkit.createSchemaReference(missing.uri)
+        : bareReference(group.template, missing.uri);
+
+      // eslint-disable-next-line no-await-in-loop
+      const element = await dereferenceTarget(reference);
+      added.push(element);
+      canonical.set(missing.uri, element);
+      note(element, group);
+    } else {
       markers.forEach((marker) => {
         const target = targetOf(marker);
         if (target !== undefined) replace(marker, target);
       });
       return;
     }
-
-    attempted.add(missing.uri);
-    const template = templates.get(missing.uri)!;
-    let reference: ObjectElement;
-    if (missing.insideSchema) {
-      reference = toolkit.createSchemaReference(missing.uri);
-    } else {
-      reference = cloneDeep(template);
-      reference.keys().forEach((key) => reference.remove(key as string));
-      reference.set('$ref', missing.uri);
-    }
-
-    // eslint-disable-next-line no-await-in-loop
-    const element = await dereferenceTarget(reference);
-    added.push(element);
-    canonical.set(missing.uri, element);
-    note(element, template);
   }
 };
 
-const ROOT_NAME = '__apidom-flatten-root__';
+/**
+ * The URI the reference is registered under: next to the entry document, so relative references
+ * resolve alike, and with a name that no document of the run has.
+ */
+const syntheticRootURI = (entryURI: string, taken: Set<string>) => {
+  for (;;) {
+    const root = url.resolve(
+      entryURI,
+      `__apidom-flatten-root-${Math.random().toString(36).slice(2)}__`,
+    );
+    if (root !== entryURI && !taken.has(root)) return root;
+  }
+};
+
+/**
+ * The URI references of the entry document may use for the document itself, as a reference with
+ * a fragment only: the flatten plugin follows those when a schema moves.
+ */
+const normalizeEntryReferences = (api: Element, entryURI: string, toolkit: FlattenToolkit) => {
+  const documentURI = url.stripHash(entryURI);
+  const seen = new Set<Element>();
+  const fragmentOnly = (uri: string) => {
+    const hashIndex = uri.indexOf('#');
+    return hashIndex === -1 ? '#' : uri.slice(hashIndex);
+  };
+  const toDocument = (value: string): string | undefined => {
+    const resolved = url.resolve(entryURI, url.sanitize(url.stripHash(value)));
+    if (url.stripHash(resolved) !== documentURI) return undefined;
+    const hashIndex = value.indexOf('#');
+    return hashIndex === -1 ? '#' : value.slice(hashIndex);
+  };
+
+  const visit = (element: Element, insideResource: boolean) => {
+    if (seen.has(element)) return;
+    seen.add(element);
+
+    // inside a schema with an $id, a reference with a fragment only is relative to it
+    const inside = insideResource || toolkit.resolveIdentifier?.(element, entryURI) !== undefined;
+    if (!inside && isObjectElement(element)) {
+      const $ref = element.get('$ref');
+      if (toolkit.isReference(element) && isStringElement($ref)) {
+        const uri = resolveURI(element, entryURI, toolkit.resolveReference);
+        if (!(toValue($ref) as string).startsWith('#') && uri !== undefined) {
+          if (url.stripHash(uri) === documentURI) element.set('$ref', fragmentOnly(uri));
+        }
+      }
+      const mapping = toolkit.isDiscriminator?.(element) ? element.get('mapping') : undefined;
+      if (isObjectElement(mapping)) {
+        mapping.content.forEach((member) => {
+          if (!isMemberElement(member) || !isStringElement(member.value)) return;
+          const value = toValue(member.value) as string;
+          // a schema name is not a reference to a document
+          if (value.startsWith('#') || !/[/.]/.test(value)) return;
+          const local = toDocument(value);
+          if (local !== undefined) mapping.set(toValue(member.key) as string, local);
+        });
+      }
+    }
+    forEachChild(element, (child) => visit(child, inside));
+  };
+  visit(api, false);
+};
+
+/**
+ * The value of a discriminator mapping is a schema name or a reference. Dereferencing leaves it
+ * alone, so inside what an external document brought in it would mean something else: relative
+ * to the entry document. It is made a reference to the external document.
+ */
+const rebaseMapping = (value: string, origin: string): string => {
+  if (/^[a-z][a-z\d+.-]*:/i.test(value)) return value;
+  if (value.startsWith('#')) return `${url.stripHash(origin)}${value}`;
+  if (/[/.]/.test(value)) return url.resolve(origin, value);
+  return `${url.stripHash(origin)}#/components/schemas/${value}`;
+};
+
+/**
+ * Rebases the discriminator mappings of what a reference brought in, against the document each
+ * part comes from. What the reference carried itself (`siblings`) comes from the entry document.
+ */
+const rebaseMappings = (tree: Element, siblings: string[], toolkit: FlattenToolkit) => {
+  if (toolkit.isDiscriminator === undefined) return;
+  const seen = new Set<Element>();
+
+  const visit = (element: Element, origin: string | undefined) => {
+    if (seen.has(element)) return;
+    seen.add(element);
+
+    const ownOrigin = toValue(element.meta.get('ref-origin'));
+    const here = typeof ownOrigin === 'string' ? ownOrigin : origin;
+    if (here !== undefined && isObjectElement(element) && toolkit.isDiscriminator!(element)) {
+      const mapping = element.get('mapping');
+      if (isObjectElement(mapping)) {
+        mapping.content.forEach((member) => {
+          if (!isMemberElement(member) || !isStringElement(member.value)) return;
+          const key = toValue(member.key) as string;
+          mapping.set(key, rebaseMapping(toValue(member.value) as string, here));
+        });
+      }
+    }
+    forEachChild(element, (child, key) => {
+      visit(child, element === tree && siblings.includes(String(key)) ? undefined : here);
+    });
+  };
+  visit(tree, undefined);
+};
 
 const hasCustomCircularReplacer = (options: ReferenceOptions, strategyName: string) => {
   const replacer =
@@ -443,11 +608,11 @@ const dereferenceReference = async (
   element: ObjectElement,
   entry: ParseResultElement,
   entryURI: string,
+  rootURI: string,
   options: ReferenceOptions,
   toolkit: FlattenToolkit,
   embedded: Set<string>,
 ): Promise<Element> => {
-  const rootURI = url.resolve(entryURI, ROOT_NAME);
   const reference = cloneDeep(element);
   absolutizeReferences(reference, entryURI, rootURI, toolkit, embedded);
   const root = new ParseResultElement([reference]);
@@ -480,7 +645,10 @@ const dereferenceReference = async (
 
   try {
     const dereferenced = await dereferenceApiDOM(root, dereferenceOptions);
-    return (dereferenced as unknown as ParseResultElement).get(0);
+    const result = (dereferenced as unknown as ParseResultElement).get(0);
+    const siblings = element.keys().filter((key) => key !== '$ref') as string[];
+    rebaseMappings(result, siblings, toolkit);
+    return result;
   } finally {
     refSet.clean();
   }
@@ -503,13 +671,28 @@ export const flattenDocument = async (
   // a relative URI of the entry would make every URI resolved against it differ from it
   const entryURI = url.sanitize(url.stripHash(url.resolve(url.cwd(), file.uri)));
   const embedded = collectEmbeddedResources(api, entryURI, toolkit.resolveIdentifier);
+  normalizeEntryReferences(api, entryURI, toolkit);
   const groups = collectExternalReferences(api, entryURI, toolkit);
+  // what is inside an external document is always resolved: the entry document is not
+  // dereferenced, and a reference left in what is brought in would mean something else there
   const dereferenceOptions = mergeOptions(options, {
     parse: { mediaType: toolkit.mediaType },
-    resolve: { resolvers: memoizeResolvers(options.resolve.resolvers) },
+    resolve: { resolvers: memoizeResolvers(options.resolve.resolvers), internal: true },
   });
+  const rootURI = syntheticRootURI(
+    entryURI,
+    new Set([...groups.values()].map(([{ uri }]) => url.stripHash(uri))),
+  );
   const dereferenceOne = (element: ObjectElement) =>
-    dereferenceReference(element, parseResult, entryURI, dereferenceOptions, toolkit, embedded);
+    dereferenceReference(
+      element,
+      parseResult,
+      entryURI,
+      rootURI,
+      dereferenceOptions,
+      toolkit,
+      embedded,
+    );
 
   const restoresCycles =
     options.dereference.circular === 'replace' && !hasCustomCircularReplacer(options, toolkit.name);
@@ -525,7 +708,7 @@ export const flattenDocument = async (
     if (element.keys().every((key) => key === '$ref') && !canonical.has(uri)) {
       canonical.set(uri, dereferenced);
     }
-    dereferencedGroups.push({ tree: dereferenced, template: element });
+    dereferencedGroups.push({ tree: dereferenced, template: element, uri });
     occurrences.forEach((occurrence, index) => {
       replace(occurrence, index === 0 ? dereferenced : cloneDeep(dereferenced));
     });

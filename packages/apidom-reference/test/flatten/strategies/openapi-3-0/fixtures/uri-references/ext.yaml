@@ -1,0 +1,6 @@
+openapi: 3.0.3
+info: {title: ext, version: '1'}
+components:
+  schemas:
+    Other:
+      type: string

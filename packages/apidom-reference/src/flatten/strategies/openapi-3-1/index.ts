@@ -11,6 +11,7 @@ import {
   keyMap,
   getNodeType,
 } from '@swagger-api/apidom-ns-openapi-3-1';
+import { isDiscriminatorElement } from '@swagger-api/apidom-ns-openapi-3-0';
 
 import File from '../../../File.ts';
 import FlattenStrategy, { FlattenStrategyOptions } from '../FlattenStrategy.ts';
@@ -45,6 +46,7 @@ const toolkit: FlattenToolkit = {
     isSchemaElement(element) && element.meta.hasKey('ancestorsSchemaIdentifiers')
       ? resolveSchema$idField(baseURI, element)
       : undefined,
+  isDiscriminator: (element: Element) => isDiscriminatorElement(element),
   isSchema: (element: Element) => isSchemaElement(element),
   createSchemaReference: (uri: string) => {
     const schemaElement = new SchemaElement({ $ref: uri });

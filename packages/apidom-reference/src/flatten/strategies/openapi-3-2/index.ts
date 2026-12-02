@@ -13,7 +13,10 @@ import {
 
 import File from '../../../File.ts';
 import FlattenStrategy, { FlattenStrategyOptions } from '../FlattenStrategy.ts';
-import { resolveSchema$refField } from '../../../dereference/strategies/openapi-3-2/util.ts';
+import {
+  resolveSchema$refField,
+  resolveSchema$idField,
+} from '../../../dereference/strategies/openapi-3-2/util.ts';
 import { flattenDocument, type FlattenToolkit } from '../../util.ts';
 import type { ReferenceOptions } from '../../../options/index.ts';
 
@@ -25,6 +28,7 @@ export type {
 } from '../../../options/index.ts';
 
 const toolkit: FlattenToolkit = {
+  name: 'openapi-3-2',
   mediaType: mediaTypes.latest('json'),
   isReference: (element: Element) =>
     isReferenceElement(element) ||
@@ -34,6 +38,11 @@ const toolkit: FlattenToolkit = {
   resolveReference: (element: Element, baseURI: string) =>
     isSchemaElement(element) && element.meta.hasKey('ancestorsSchemaIdentifiers')
       ? resolveSchema$refField(baseURI, element)
+      : undefined,
+  // the `$id` of a Schema resolves against the `$id` of the schemas around it
+  resolveIdentifier: (element: Element, baseURI: string) =>
+    isSchemaElement(element) && element.meta.hasKey('ancestorsSchemaIdentifiers')
+      ? resolveSchema$idField(baseURI, element)
       : undefined,
   plugin: refractorPluginFlattenSchemas,
   createToolbox,

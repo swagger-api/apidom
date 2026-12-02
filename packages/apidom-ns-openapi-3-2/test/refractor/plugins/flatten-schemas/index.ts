@@ -7,6 +7,7 @@ import {
   OpenApi3_2Element,
   refractorPluginFlattenSchemas,
   isSchemaElement,
+  SchemaElement,
   createToolbox,
   keyMap,
   getNodeType,
@@ -1176,6 +1177,25 @@ describe('refractor', function () {
             items: { $ref: '#' },
           });
         });
+
+        specify(
+          'should end a cycle back to a copy of it in a reference to the resource',
+          async function () {
+            // dereferencing transcludes a copy that shares its members with the schema
+            const value = await flattenCyclic(identifiedYaml, (openApiElement) => {
+              const schema = responseSchema(openApiElement);
+              schema
+                .get('properties')
+                .get('children')
+                .set('items', new SchemaElement([...schema.content]));
+            });
+
+            expect(value.components.schemas.inline_response_200.properties.children).to.deep.equal({
+              type: 'array',
+              items: { $ref: '#' },
+            });
+          },
+        );
       });
 
       specify('should be idempotent', async function () {

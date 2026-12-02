@@ -15,7 +15,13 @@ import {
 
 import DefinitionsElement from '../../../elements/Definitions.ts';
 import { isPathItemElement, isReferenceElement } from '../../../predicates.ts';
-import { createSchemaRegistry, signature, trackReferences, toFragment } from './pointers.ts';
+import {
+  createSchemaRegistry,
+  sameSchema,
+  signature,
+  trackReferences,
+  toFragment,
+} from './pointers.ts';
 
 /**
  * Options of the flatten transformation.
@@ -362,26 +368,75 @@ const flattenSchemas = (
     return [];
   };
 
+  /** A schema and a copy of it that shares its members, left by dereferencing, are one schema. */
+  const isSame = (a: Element, b: Element) =>
+    isObjectElement(a) &&
+    isObjectElement(b) &&
+    (a === b || (a.content.length > 0 && sameSchema(a, b)));
+
+  interface Location {
+    readonly holder: Element;
+    readonly key: string | number;
+    readonly segments: string[];
+  }
+
+  /** Where the walk above looks for schemas. */
+  const schemaLocations = (): Location[] => {
+    const locations: Location[] = [];
+    const add = (holder: Element | undefined, key: string, segments: string[]) => {
+      if (isObjectElement(get(holder, key))) locations.push({ holder: holder!, key, segments });
+    };
+
+    entries(getObject(swaggerElement, 'paths')).forEach(([pathname, pathItem]) => {
+      if (pathname.startsWith('x-')) return;
+      operationFields
+        .map((field) => get(pathItem, field))
+        .filter(isObjectElement)
+        .forEach((operation) => {
+          const parameters = get(operation, 'parameters');
+          if (isArrayElement(parameters)) {
+            parameters.content.forEach((parameter, i) => {
+              if (getString(parameter as Element, 'in') === 'body') {
+                add(parameter as Element, 'schema', ['paths', pathname, 'parameters', String(i)]);
+              }
+            });
+          }
+          const responses = get(operation, 'responses');
+          entries(isObjectElement(responses) ? responses : undefined).forEach(
+            ([code, response]) => {
+              if (code.startsWith('x-')) return;
+              add(response, 'schema', ['paths', pathname, 'responses', code]);
+            },
+          );
+        });
+    });
+    entries(definitions).forEach(([name]) => add(definitions, name, ['definitions', name]));
+    return locations;
+  };
+
   /**
    * A schema that has a way back to itself which none of the rules above extracted (an array whose
    * items are the array, a map of maps) would leave the document cyclic. It is given a name, and
    * every way back is replaced with a reference to it.
    */
   const breakCycles = (): boolean => {
-    const targets = new Set<Element>();
-    const done = new Set<Element>();
-    const onPath = new Set<Element>();
+    const locations = schemaLocations();
 
-    const find = (element: Element) => {
-      onPath.add(element);
-      children(element).forEach(([, child]) => {
-        if (onPath.has(child)) targets.add(child);
-        else if (!done.has(child)) find(child);
-      });
-      onPath.delete(element);
+    // the schemas that are reached again from inside themselves
+    const targets: Element[] = [];
+    const done = new Set<Element>();
+    const find = (element: Element, ancestors: Element[]) => {
+      const ancestor = ancestors.find((candidate) => isSame(candidate, element));
+      if (ancestor !== undefined) {
+        if (!targets.includes(ancestor)) targets.push(ancestor);
+        return;
+      }
+      if (done.has(element)) return;
       done.add(element);
+      children(element).forEach(([, child]) => find(child, [...ancestors, element]));
     };
-    find(swaggerElement);
+    locations.forEach(({ holder, key }) => find(get(holder, key as string)!, []));
+    if (targets.length === 0) return false;
 
     interface Slot {
       readonly holder: Element;
@@ -389,36 +444,39 @@ const flattenSchemas = (
       readonly segments: string[];
       readonly back: boolean;
     }
-    const slots = new Map<Schema, Slot[]>();
-    targets.forEach((target) => {
-      if (isSchemaObject(target)) slots.set(target, []);
-    });
-    if (slots.size === 0) return false;
-
+    const slots = new Map<Element, Slot[]>(targets.map((target) => [target, []]));
     const visited = new Set<Element>();
-    const path = new Set<Element>();
-    const collect = (element: Element, segments: string[]) => {
+    const collect = (
+      holder: Element,
+      key: string | number,
+      element: Element,
+      segments: string[],
+      ancestors: Element[],
+    ) => {
+      const target = targets.find((candidate) => isSame(candidate, element));
+      const back = ancestors.some((ancestor) => isSame(ancestor, element));
+      if (target !== undefined) slots.get(target)!.push({ holder, key, segments, back });
+      if (back || visited.has(element)) return;
       visited.add(element);
-      path.add(element);
-      children(element).forEach(([key, child]) => {
-        const here = [...segments, String(key)];
-        slots
-          .get(child as Schema)
-          ?.push({ holder: element, key, segments: here, back: path.has(child) });
-        if (!visited.has(child)) collect(child, here);
+      children(element).forEach(([childKey, child]) => {
+        collect(element, childKey, child, [...segments, String(childKey)], [...ancestors, element]);
       });
-      path.delete(element);
     };
-    collect(swaggerElement, []);
+    locations.forEach(({ holder, key, segments }) => {
+      collect(holder, key, get(holder, key as string)!, segments, []);
+    });
 
     let changed = false;
     slots.forEach((list, target) => {
       if (list.length === 0) return;
-      const definition = entries(definitions).find(([, value]) => value === target);
-      let name = extracted.get(target) ?? definition?.[0];
+      const definition = entries(definitions).find(([, value]) => isSame(value!, target));
+      let name = extracted.get(target as Schema) ?? definition?.[0];
       const moves = name === undefined;
       if (name === undefined) {
-        name = store(resolveModelName(target, cycleName(list[0].segments)), target);
+        name = store(
+          resolveModelName(target as Schema, cycleName(list[0].segments)),
+          target as Schema,
+        );
       }
 
       list.forEach((slot) => {

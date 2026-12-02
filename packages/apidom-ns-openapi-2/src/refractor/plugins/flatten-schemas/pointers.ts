@@ -230,13 +230,15 @@ export const signature = (schema: Element): string => {
  * of the referenced schema that shares its members, so a copy and its origin count as one schema:
  * a circular schema reached again through its origin is not extracted twice.
  */
+export const sameSchema = (a: ObjectElement, b: ObjectElement) =>
+  a === b ||
+  (a.content.length === b.content.length &&
+    a.content.every((member, i) => member === b.content[i]));
+
 export const createSchemaRegistry = <T>() => {
   const byFirstMember = new Map<unknown, [ObjectElement, T][]>();
   const keyOf = (schema: ObjectElement) => (schema.content.length > 0 ? schema.content[0] : schema);
-  const same = (a: ObjectElement, b: ObjectElement) =>
-    a === b ||
-    (a.content.length === b.content.length &&
-      a.content.every((member, i) => member === b.content[i]));
+  const same = sameSchema;
 
   return {
     get(schema: ObjectElement): T | undefined {

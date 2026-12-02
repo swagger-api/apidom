@@ -224,6 +224,41 @@ describe('refractor', function () {
         ).to.deep.equal(value);
       });
 
+      specify('should not overwrite a nested schema that has the same title', async function () {
+        const value = toValue(
+          await flatten(`
+            swagger: '2.0'
+            paths: {}
+            definitions:
+              Pet:
+                type: object
+                properties:
+                  owner:
+                    type: object
+                    title: Shared
+                    required: [id]
+                    properties:
+                      child:
+                        type: object
+                        title: Shared
+                        properties:
+                          name:
+                            type: string
+          `),
+        );
+
+        expect(value.definitions).to.deep.equal({
+          Pet: { type: 'object', properties: { owner: { $ref: '#/definitions/Shared_1' } } },
+          Shared: { type: 'object', title: 'Shared', properties: { name: { type: 'string' } } },
+          Shared_1: {
+            type: 'object',
+            title: 'Shared',
+            required: ['id'],
+            properties: { child: { $ref: '#/definitions/Shared' } },
+          },
+        });
+      });
+
       context('given identical inline schemas', function () {
         const yaml = `
           swagger: '2.0'

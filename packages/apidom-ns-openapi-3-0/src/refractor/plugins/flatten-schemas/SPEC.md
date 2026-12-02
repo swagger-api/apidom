@@ -42,6 +42,8 @@ depends-on: [apidom-core]
   - Names in `$ref`s are URI-encoded (`#/components/schemas/New%20Pet`). swagger-parser writes a raw space, which is not a valid URI.
   - OAS 3.1/3.2 follow the OAS 3.0 rules. swagger-parser's 3.1 flatten extracts no array items or composed schemas, because its type checks don't match the 3.1 model.
   - References into moved schemas are rewritten; swagger-parser leaves them broken.
+  - A name is checked again when a schema is stored. swagger-parser chooses it before the schema's own properties are flattened, so a nested schema with the same `title` is overwritten by its parent, which then references itself. Here the parent gets the next free name (`Shared_1`).
+  - The array of a map of arrays in a response keeps its `type: array` and constraints: only its `items` is replaced with the reference. swagger-parser replaces the map's `additionalProperties`, turning a map of arrays into a map of objects.
   - Properties of the items of an array component schema are flattened in the same run (`Pets_inner_owner`). swagger-parser extracts the items (`Pets_inner`) but leaves their properties inline until a second run, which would make the plugin not idempotent.
 - `camelCaseFlattenNaming` is not offered.
 

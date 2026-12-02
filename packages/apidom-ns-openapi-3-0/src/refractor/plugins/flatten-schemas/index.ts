@@ -8,6 +8,7 @@ import {
   isDiscriminatorElement,
   isPathItemElement,
   isReferenceElement,
+  isSchemaElement,
 } from '../../../predicates.ts';
 import flattenSchemas, {
   operationFields,
@@ -34,6 +35,7 @@ const adapter: FlattenSchemasAdapter = {
     isReferenceElement(element) ||
     (isPathItemElement(element) && (element as ObjectElement).hasKey('$ref')),
   isDiscriminator: (element: Element) => isDiscriminatorElement(element),
+  isSchema: (element: Element) => isSchemaElement(element),
 };
 
 /**

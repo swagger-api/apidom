@@ -14,7 +14,7 @@ import {
 } from '@swagger-api/apidom-ns-json-schema-draft-4';
 
 import DefinitionsElement from '../../../elements/Definitions.ts';
-import { isPathItemElement, isReferenceElement } from '../../../predicates.ts';
+import { isPathItemElement, isReferenceElement, isSchemaElement } from '../../../predicates.ts';
 import {
   createSchemaRegistry,
   sameSchema,
@@ -374,59 +374,20 @@ const flattenSchemas = (
     isObjectElement(b) &&
     (a === b || (a.content.length > 0 && sameSchema(a, b)));
 
-  interface Location {
-    readonly holder: Element;
-    readonly key: string | number;
-    readonly segments: string[];
-  }
-
-  /** Where the walk above looks for schemas. */
-  const schemaLocations = (): Location[] => {
-    const locations: Location[] = [];
-    const add = (holder: Element | undefined, key: string, segments: string[]) => {
-      if (isObjectElement(get(holder, key))) locations.push({ holder: holder!, key, segments });
-    };
-
-    entries(getObject(swaggerElement, 'paths')).forEach(([pathname, pathItem]) => {
-      if (pathname.startsWith('x-')) return;
-      operationFields
-        .map((field) => get(pathItem, field))
-        .filter(isObjectElement)
-        .forEach((operation) => {
-          const parameters = get(operation, 'parameters');
-          if (isArrayElement(parameters)) {
-            parameters.content.forEach((parameter, i) => {
-              if (getString(parameter as Element, 'in') === 'body') {
-                add(parameter as Element, 'schema', ['paths', pathname, 'parameters', String(i)]);
-              }
-            });
-          }
-          const responses = get(operation, 'responses');
-          entries(isObjectElement(responses) ? responses : undefined).forEach(
-            ([code, response]) => {
-              if (code.startsWith('x-')) return;
-              add(response, 'schema', ['paths', pathname, 'responses', code]);
-            },
-          );
-        });
-    });
-    entries(definitions).forEach(([name]) => add(definitions, name, ['definitions', name]));
-    return locations;
-  };
-
   /**
    * A schema that has a way back to itself which none of the rules above extracted (an array whose
-   * items are the array, a map of maps) would leave the document cyclic. It is given a name, and
-   * every way back is replaced with a reference to it.
+   * items are the array, a map of maps) would leave the document cyclic, wherever it is: unlike
+   * the extraction, which follows swagger-parser's walk, this looks at the whole document. The
+   * schema is given a name, and every way back is replaced with a reference to it.
    */
   const breakCycles = (): boolean => {
-    const locations = schemaLocations();
-
     // the schemas that are reached again from inside themselves
     const targets: Element[] = [];
     const done = new Set<Element>();
     const find = (element: Element, ancestors: Element[]) => {
-      const ancestor = ancestors.find((candidate) => isSame(candidate, element));
+      const ancestor = isSchemaElement(element)
+        ? ancestors.find((candidate) => isSame(candidate, element))
+        : undefined;
       if (ancestor !== undefined) {
         if (!targets.includes(ancestor)) targets.push(ancestor);
         return;
@@ -435,7 +396,7 @@ const flattenSchemas = (
       done.add(element);
       children(element).forEach(([, child]) => find(child, [...ancestors, element]));
     };
-    locations.forEach(({ holder, key }) => find(get(holder, key as string)!, []));
+    find(swaggerElement, []);
     if (targets.length === 0) return false;
 
     interface Slot {
@@ -462,8 +423,8 @@ const flattenSchemas = (
         collect(element, childKey, child, [...segments, String(childKey)], [...ancestors, element]);
       });
     };
-    locations.forEach(({ holder, key, segments }) => {
-      collect(holder, key, get(holder, key as string)!, segments, []);
+    children(swaggerElement).forEach(([key, child]) => {
+      collect(swaggerElement, key, child, [String(key)], [swaggerElement]);
     });
 
     let changed = false;

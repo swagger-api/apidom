@@ -1056,6 +1056,67 @@ describe('refractor', function () {
         });
 
         specify(
+          'should end the cycle of a schema outside the places that are flattened',
+          async function () {
+            // swagger-parser flattens neither the parameters of a Path Item nor components other than
+            // schemas, but it never leaves a document cyclic
+            const yaml = `
+            openapi: 3.0.4
+            paths:
+              /nodes:
+                parameters:
+                  - name: filter
+                    in: query
+                    schema:
+                      type: array
+                      items: {}
+            components:
+              responses:
+                Nodes:
+                  description: ok
+                  content:
+                    application/json:
+                      schema:
+                        type: array
+                        items: {}
+          `;
+            const value = await flattenCyclic(yaml, (openApiElement) => {
+              const parameter = openApiElement
+                .get('paths')
+                .get('/nodes')
+                .get('parameters')
+                .get(0) as ObjectElement;
+              const filter = parameter.get('schema') as ObjectElement;
+              filter.set('items', filter);
+              const nodes = (openApiElement.get('components') as ObjectElement)
+                .get('responses')
+                .get('Nodes')
+                .get('content')
+                .get('application/json')
+                .get('schema') as ObjectElement;
+              nodes.set('items', nodes);
+            });
+
+            expect(value.paths['/nodes'].parameters[0].schema).to.deep.equal({
+              $ref: '#/components/schemas/inline_model',
+            });
+            expect(
+              value.components.responses.Nodes.content['application/json'].schema,
+            ).to.deep.equal({ $ref: '#/components/schemas/inline_model_1' });
+            expect(value.components.schemas).to.deep.equal({
+              inline_model: {
+                type: 'array',
+                items: { $ref: '#/components/schemas/inline_model' },
+              },
+              inline_model_1: {
+                type: 'array',
+                items: { $ref: '#/components/schemas/inline_model_1' },
+              },
+            });
+          },
+        );
+
+        specify(
           'should end the cycle of a component schema in a reference to it',
           async function () {
             const yaml = `

@@ -134,19 +134,22 @@ describe('flatten', function () {
         specify('should resolve the reference against the $id', async function () {
           const parseResult = await flatten(fixture('scope'));
 
+          // a reference with a fragment only would resolve inside the resource of the $id,
+          // so nothing is extracted from inside it
           assert.deepEqual(toValue(parseResult.api).components.schemas, {
             Scoped: {
               $id: 'sub/base.json',
               type: 'object',
-              properties: { shared: ref('Scoped_shared') },
+              properties: {
+                shared: {
+                  type: 'object',
+                  properties: { origin: { type: 'string', enum: ['sub'] } },
+                },
+              },
             },
             inline_response_200: {
               type: 'object',
               properties: { origin: { type: 'string', enum: ['root'] } },
-            },
-            Scoped_shared: {
-              type: 'object',
-              properties: { origin: { type: 'string', enum: ['sub'] } },
             },
           });
         });
@@ -293,10 +296,26 @@ describe('flatten', function () {
             const parseResult = await flatten(fixture('scoped-siblings'));
 
             assert.deepEqual(toValue(parseResult.api).components.schemas, {
-              A: { $id: 'a/base.json', type: 'object', properties: { wrapped: ref('A_wrapped') } },
-              B: { $id: 'b/base.json', type: 'object', properties: { wrapped: ref('B_wrapped') } },
-              A_wrapped: { type: 'object', properties: { name: { type: 'string', enum: ['a'] } } },
-              B_wrapped: { type: 'object', properties: { name: { type: 'string', enum: ['b'] } } },
+              A: {
+                $id: 'a/base.json',
+                type: 'object',
+                properties: {
+                  wrapped: {
+                    type: 'object',
+                    properties: { name: { type: 'string', enum: ['a'] } },
+                  },
+                },
+              },
+              B: {
+                $id: 'b/base.json',
+                type: 'object',
+                properties: {
+                  wrapped: {
+                    type: 'object',
+                    properties: { name: { type: 'string', enum: ['b'] } },
+                  },
+                },
+              },
             });
           },
         );
@@ -323,19 +342,28 @@ describe('flatten', function () {
       });
 
       context('given a cycle in a schema with an $id', function () {
-        specify('should end the cycle in a reference (replace)', async function () {
-          const parseResult = await flatten(fixture('recursive-id'), {
-            dereference: { circular: 'replace' },
-          });
+        (['ignore', 'replace'] as const).forEach((circular) => {
+          specify(
+            `should end the cycle in a reference to the resource (${circular})`,
+            async function () {
+              const parseResult = await flatten(fixture('recursive-id'), {
+                dereference: { circular },
+              });
 
-          assert.isFalse(some(isRefElement, parseResult));
-          assert.deepEqual(toValue(parseResult.api).components.schemas, {
-            inline_response_200: {
-              $id: 'urn:node',
-              type: 'object',
-              properties: { child: ref('inline_response_200') },
+              assert.isFalse(some(isRefElement, parseResult));
+              // serializable, and a reference with a fragment only would not resolve in the $id
+              assert.deepEqual(
+                JSON.parse(JSON.stringify(toValue(parseResult.api))).components.schemas,
+                {
+                  inline_response_200: {
+                    $id: 'urn:node',
+                    type: 'object',
+                    properties: { child: { $ref: '#' } },
+                  },
+                },
+              );
             },
-          });
+          );
         });
       });
 
@@ -405,6 +433,31 @@ describe('flatten', function () {
           assert.deepEqual(toValue(parseResult.api).components.schemas, {
             Pet: { type: 'object', properties: { name: { type: 'string' } } },
           });
+        });
+      });
+
+      context('given an external schema that is an array of itself', function () {
+        (['ignore', 'replace'] as const).forEach((circular) => {
+          specify(
+            `should end the cycle in a reference to the extracted schema (${circular})`,
+            async function () {
+              const parseResult = await flatten(fixture('recursive-array'), {
+                dereference: { circular },
+              });
+
+              assert.isFalse(some(isRefElement, parseResult));
+              // serializable: no cyclic structure left
+              assert.deepEqual(
+                JSON.parse(JSON.stringify(toValue(parseResult.api))).components.schemas,
+                {
+                  inline_response_200: {
+                    type: 'array',
+                    items: { $ref: '#/components/schemas/inline_response_200' },
+                  },
+                },
+              );
+            },
+          );
         });
       });
 

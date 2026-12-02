@@ -126,6 +126,35 @@ const resolveURI = (
   return hashIndex === -1 ? retrievalURI : `${retrievalURI}${value.slice(hashIndex)}`;
 };
 
+/**
+ * `toValue`, except that a cycle (left by dereferencing circular references) is written as the
+ * distance to the element it returns to, so what a reference carries can be compared when it
+ * has one.
+ */
+const signatureOf = (element: Element, ancestors: Element[] = []): unknown => {
+  const cycle = ancestors.lastIndexOf(element);
+  if (cycle !== -1) return { $cycle: ancestors.length - cycle };
+
+  if (isObjectElement(element)) {
+    ancestors.push(element);
+    const signature: Record<string, unknown> = {};
+    element.content.forEach((member) => {
+      if (isMemberElement(member) && member.value !== undefined) {
+        signature[String(toValue(member.key))] = signatureOf(member.value as Element, ancestors);
+      }
+    });
+    ancestors.pop();
+    return signature;
+  }
+  if (isArrayElement(element)) {
+    ancestors.push(element);
+    const signature = element.content.map((item) => signatureOf(item as Element, ancestors));
+    ancestors.pop();
+    return signature;
+  }
+  return toValue(element);
+};
+
 const forEachChild = (
   element: Element,
   callback: (child: Element, key: string | number) => void,
@@ -198,7 +227,7 @@ const collectExternalReferences = (
           element.element,
           toValue(element.meta.get('referenced-element')),
           uri,
-          toValue(element),
+          signatureOf(element),
           toValue(element.meta.get('ancestorsSchemaIdentifiers')),
         ]);
         if (!groups.has(groupKey)) groups.set(groupKey, []);

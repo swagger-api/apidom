@@ -1184,10 +1184,9 @@ describe('refractor', function () {
             // dereferencing transcludes a copy that shares its members with the schema
             const value = await flattenCyclic(identifiedYaml, (openApiElement) => {
               const schema = responseSchema(openApiElement);
-              schema
-                .get('properties')
-                .get('children')
-                .set('items', new SchemaElement([...schema.content]));
+              const copy = new SchemaElement();
+              copy.content = [...schema.content];
+              schema.get('properties').get('children').set('items', copy);
             });
 
             expect(value.components.schemas.inline_response_200.properties.children).to.deep.equal({

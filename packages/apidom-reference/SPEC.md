@@ -42,4 +42,5 @@ Opt-in `dereference.strategyOpts['openapi-3-0']` options; defaults keep the beha
 - Known gaps:
   - References from external files back into the entry document are inlined (the entry's own schema stays too, so it exists twice).
   - Inlined external non-object schemas stay inline at every use.
+  - Schemas inside a schema with an `$id` (3.1+) stay inline: a reference with a fragment only would resolve inside that resource (see the plugin's spec).
   - Extracted external schemas get flatten names, not names derived from the reference (unlike swagger-parser's `resolve`).

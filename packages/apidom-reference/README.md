@@ -2424,6 +2424,7 @@ Known limitations:
 
 - References from an external file back into the entry document are inlined, not kept as `#/...`.
 - External schemas that aren't objects with properties (e.g. enums or strings) are inlined at every use.
+- OpenAPI 3.1+: schemas inside a schema with an `$id` stay inline, because a reference with a fragment only (`#/components/schemas/X`) would resolve inside that resource.
 - An extracted external schema is named by the flatten rules (its `title`, or e.g. `inline_response_200`), not after the reference.
 
 #### [Flatten strategies](https://github.com/swagger-api/apidom/tree/main/packages/apidom-reference/src/flatten/strategies)

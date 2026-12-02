@@ -1,0 +1,14 @@
+openapi: 3.0.3
+info:
+  title: models
+  version: '1'
+paths: {}
+components:
+  schemas:
+    Alias:
+      $ref: '#/components/schemas/Node'
+    Node:
+      type: object
+      properties:
+        child:
+          $ref: '#/components/schemas/Node'

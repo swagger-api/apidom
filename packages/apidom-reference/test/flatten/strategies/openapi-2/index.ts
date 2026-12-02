@@ -175,6 +175,28 @@ describe('flatten', function () {
         },
       );
 
+      context('given an external schema that is an array of itself', function () {
+        (['ignore', 'replace'] as const).forEach((circular) => {
+          specify(
+            `should end the cycle in a reference to the extracted schema (${circular})`,
+            async function () {
+              const parseResult = await flatten(fixture('recursive-array'), {
+                dereference: { circular },
+              });
+
+              assert.isFalse(some(isRefElement, parseResult));
+              // serializable: no cyclic structure left
+              assert.deepEqual(JSON.parse(JSON.stringify(toValue(parseResult.api))).definitions, {
+                inline_response_200: {
+                  type: 'array',
+                  items: { $ref: '#/definitions/inline_response_200' },
+                },
+              });
+            },
+          );
+        });
+      });
+
       context('given circular external references', function () {
         const circularEntry = path.join(__dirname, 'fixtures', 'circular', 'entry.yaml');
         const schemaOf = (response: any) => response.schema;

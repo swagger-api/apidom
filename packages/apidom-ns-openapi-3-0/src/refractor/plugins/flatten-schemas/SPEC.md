@@ -23,7 +23,7 @@ depends-on: [apidom-core]
   - composed array items extracted with `flattenComposedSchemas`.
 
   Each of these is always stored as its own definition, but its signature is still registered, so a later site that does look for a match can reuse it.
-- Cyclic schemas, as left by dereferencing circular references, are flattened into a serializable document. A schema reached again is not extracted a second time; it becomes a `$ref` to its first extraction. Dereferencing transcludes a shallow copy that shares its members with the referenced schema, so a copy and its origin count as the same schema. Signatures write a cycle as the distance to the element it returns to, so identical cyclic schemas still match.
+- Cyclic schemas, as left by dereferencing circular references, are flattened into a serializable document. A schema reached again is not extracted a second time; it becomes a `$ref` to its first extraction. Dereferencing transcludes a shallow copy that shares its members with the referenced schema, so a copy and its origin count as the same schema. Signatures write a cycle as the distance to the element it returns to, so identical cyclic schemas still match. A schema with a way back to itself that no extraction rule covers (an array whose items are the array, a map of maps) is extracted at the end, so the document is never left cyclic: it is named by where it was first found (`inline_response_<code>`, `<Model>_<path>`, `<path>_body`, else `inline_model`) and every way back becomes a `$ref`. A cyclic component schema is not moved, only its ways back are replaced. Schemas extracted this way are flattened too.
 - Internal references (`$ref`, and in OAS 3 `discriminator.mapping`) that pointed at or into a moved schema are rewritten to its new location. This also covers a schema dropped in favour of an identical one: a reference into the dropped schema follows the matching part of the retained schema, also when that part is extracted later. The parts are paired with the shape the retained schema had when it was extracted, which is the shape its signature describes, not the one it has by then.
 
 ## Decisions
@@ -47,9 +47,10 @@ depends-on: [apidom-core]
   - The array of a map of arrays in a response keeps its `type: array` and constraints: only its `items` is replaced with the reference. swagger-parser replaces the map's `additionalProperties`, turning a map of arrays into a map of objects.
   - Schemas extracted while the component schemas are being flattened are flattened in the same run (OAS 3.x: `RootAllOf_1AllOf_1` for a nested `allOf` with `flattenComposedSchemas`; OAS 2.0: `Pet_thing_inner` for an object in the member of a composed property, whose members stay inline). swagger-parser leaves them for a second run, which would make the plugin not idempotent.
   - Properties of the items of an array component schema are flattened in the same run (`Pets_inner_owner`). swagger-parser extracts the items (`Pets_inner`) but leaves their properties inline until a second run, which would make the plugin not idempotent.
+- OAS 3.1/3.2: a schema with an `$id` is a resource of its own, and a reference with only a fragment (`#/components/schemas/X`) resolves inside the resource it is in, so it would dangle. Nothing is extracted from inside such a schema (its properties, items, additionalProperties and composed members stay inline; `FlattenSchemasAdapter.resourceKeyword`). The schema itself can still be extracted, and takes its `$id` with it. A way back to the resource itself from inside it is `$ref: '#'`.
 - `camelCaseFlattenNaming` is not offered.
 
 ## Known gaps
 
 - Inline schemas outside swagger-parser's walk stay inline: components' responses, request bodies and parameters, path-level parameters, callbacks, webhooks and headers.
-- OAS 3.1/3.2: a moved schema with a relative `$id`, or a `$ref` relative to an enclosing `$id`, may resolve differently at its new location.
+- A cycle whose target is outside any resource of its own, but whose way back is inside another one (`$id`), is left as it is, and so is one whose target is inside a resource.

@@ -41,6 +41,12 @@ export interface FlattenSchemasAdapter {
   /** Whether an element is a reference whose `$ref` is followed (Reference, Path Item, Schema). */
   isReference(element: Element): boolean;
   isDiscriminator(element: Element): boolean;
+  /**
+   * The keyword that makes a schema a resource of its own (`$id`), if the version has one. A
+   * reference with only a fragment (`#/components/schemas/X`) resolves inside the resource it is
+   * in, so nothing is extracted from inside such a schema: the reference would dangle.
+   */
+  readonly resourceKeyword?: string;
 }
 
 /**
@@ -228,16 +234,25 @@ const flattenSchemas = (
     if (retained !== undefined) tracker.replaced(schema, retained);
   };
 
+  const identified = (schema: Element | undefined): boolean => {
+    if (adapter.resourceKeyword === undefined) return false;
+    const identifier = getString(schema, adapter.resourceKeyword);
+    return identifier !== undefined && identifier !== '';
+  };
+
+  /** The properties to flatten, none inside a resource of its own. */
+  const innerProperties = (schema: Schema): ObjectElement | undefined =>
+    identified(schema) ? undefined : getObject(schema, 'properties');
+
   const visiting = new Set<Schema>();
 
   // assigned below; createModelFromProperty, flattenComposedSchema and it recurse into each other
-  let flattenProperties: (properties: ObjectElement, path: string) => void;
+  let flattenProperties: (properties: ObjectElement | undefined, path: string) => void;
 
   /** swagger-parser's `createModelFromProperty`, except that the schema is kept as it is. */
   const createModelFromProperty = (schema: Schema, path: string): Schema => {
     if (!(isComposed(schema) && flattenComposedSchemas)) {
-      const properties = getObject(schema, 'properties');
-      if (properties !== undefined) flattenProperties(properties, path);
+      flattenProperties(innerProperties(schema), path);
     }
     return schema;
   };
@@ -267,15 +282,14 @@ const flattenSchemas = (
   const flattenComposedSchema = (schema: Schema, key: string) => {
     const keyword = compositionKeywords.find((k) => get(schema, k) !== undefined);
     const list = keyword === undefined ? undefined : get(schema, keyword);
-    if (!isArrayElement(list)) return;
+    if (!isArrayElement(list) || identified(schema)) return;
     // swagger-parser reuses this variable for the resolved names, so names chain up
     let inlineModelName = { allOf: 'AllOf', anyOf: 'AnyOf', oneOf: 'OneOf' }[keyword!];
 
     (list as ArrayElement).content.forEach((member, i) => {
       if (!isSchemaObject(member as Element)) return;
       const inline = member as Schema;
-      const properties = getObject(inline, 'properties');
-      if (properties !== undefined) flattenProperties(properties, key);
+      flattenProperties(innerProperties(inline), key);
       if (flattenComposedSchemas) {
         const name = resolveModelName(inline, `${key}${inlineModelName}_${i + 1}`);
         inlineModelName = name;
@@ -284,8 +298,8 @@ const flattenSchemas = (
     });
   };
 
-  flattenProperties = (properties: ObjectElement, path: string) => {
-    if (visiting.has(properties)) return;
+  flattenProperties = (properties: ObjectElement | undefined, path: string) => {
+    if (properties === undefined || visiting.has(properties)) return;
     visiting.add(properties);
 
     const updates: [string, ObjectElement][] = [];
@@ -299,9 +313,9 @@ const flattenSchemas = (
         updates.push([key, extract(model, name, { match: true, extensions: false })]);
       } else if (isArray(property)) {
         const inner = items(property);
-        if (!isObjectSchema(inner)) return;
+        if (identified(property) || !isObjectSchema(inner)) return;
         if (hasProperties(inner)) {
-          flattenProperties(getObject(inner, 'properties')!, path);
+          flattenProperties(innerProperties(inner), path);
           const name = resolveModelName(inner, `${path}_${key}`);
           const model = createModelFromProperty(inner, name);
           property.set('items', extract(model, name, { match: true, extensions: false }));
@@ -313,8 +327,9 @@ const flattenSchemas = (
         }
       } else {
         const inner = additionalProperties(property);
-        if (inner === undefined || !isObjectSchema(inner) || !hasProperties(inner)) return;
-        flattenProperties(getObject(inner, 'properties')!, path);
+        if (identified(property) || inner === undefined) return;
+        if (!isObjectSchema(inner) || !hasProperties(inner)) return;
+        flattenProperties(innerProperties(inner), path);
         const name = resolveModelName(inner, `${path}_${key}`);
         const model = createModelFromProperty(inner, name);
         property.set(
@@ -336,7 +351,7 @@ const flattenSchemas = (
       const genericName = pathBody(pathname);
 
       if (hasProperties(model)) {
-        flattenProperties(getObject(model, 'properties')!, pathname);
+        flattenProperties(innerProperties(model), pathname);
         const name = resolveModelName(model, genericName);
         (mediaType as ObjectElement).set('schema', makeRef(store(name, model)));
       } else if (isComposed(model)) {
@@ -345,9 +360,9 @@ const flattenSchemas = (
         (mediaType as ObjectElement).set('schema', makeRefProperty(store(name, model), model));
       } else if (isArray(model)) {
         const inner = items(model);
-        if (!isObjectSchema(inner)) return;
+        if (identified(model) || !isObjectSchema(inner)) return;
         if (hasProperties(inner)) {
-          flattenProperties(getObject(inner, 'properties')!, pathname);
+          flattenProperties(innerProperties(inner), pathname);
           const name = resolveModelName(inner, genericName);
           model.set('items', extract(inner, name, { match: true, extensions: false }));
         } else if (isComposed(inner) && flattenComposedSchemas) {
@@ -369,7 +384,7 @@ const flattenSchemas = (
 
       if (hasPropertiesField(model)) {
         if ((!hasType(model) || typeIncludes(model, 'object')) && hasProperties(model)) {
-          flattenProperties(getObject(model, 'properties')!, pathname);
+          flattenProperties(innerProperties(model), pathname);
           const name = resolveModelName(model, parameterName);
           (parameter as ObjectElement).set('schema', makeRef(store(name, model)));
         }
@@ -378,9 +393,9 @@ const flattenSchemas = (
         (parameter as ObjectElement).set('schema', makeRef(store(name, model)));
       } else if (isArray(model)) {
         const inner = items(model);
-        if (!isObjectSchema(inner)) return;
+        if (identified(model) || !isObjectSchema(inner)) return;
         if (hasProperties(inner)) {
-          flattenProperties(getObject(inner, 'properties')!, pathname);
+          flattenProperties(innerProperties(inner), pathname);
           const name = resolveModelName(inner, parameterName);
           // swagger-parser registers the array itself here, which references itself
           model.set('items', extract(inner, name, { match: true, extensions: false }));
@@ -394,8 +409,9 @@ const flattenSchemas = (
   };
 
   const flattenArraySchema = (inner: Schema, key: string, pathname: string, array: Schema) => {
+    if (identified(array)) return;
     if (hasProperties(inner)) {
-      flattenProperties(getObject(inner, 'properties')!, pathname);
+      flattenProperties(innerProperties(inner), pathname);
       const name = resolveModelName(inner, `inline_response_${key}`);
       array.set('items', extract(inner, name, { match: true, extensions: true }));
     } else if (isComposed(inner) && flattenComposedSchemas) {
@@ -413,8 +429,9 @@ const flattenSchemas = (
     holder: Schema,
     field = 'additionalProperties',
   ) => {
+    if (identified(holder)) return;
     if (hasProperties(inner)) {
-      flattenProperties(getObject(inner, 'properties')!, pathname);
+      flattenProperties(innerProperties(inner), pathname);
       const name = resolveModelName(inner, key);
       holder.set(field, extract(inner, name, { match: true, extensions: false }));
     } else if (isComposed(inner) && flattenComposedSchemas) {
@@ -489,16 +506,13 @@ const flattenSchemas = (
       if (!isSchemaObject(model)) return;
 
       if (hasPropertiesField(model)) {
-        flattenProperties(getObject(model, 'properties')!, modelName);
+        flattenProperties(innerProperties(model), modelName);
       } else if (isArray(model)) {
         const inner = items(model);
-        if (!isObjectSchema(inner)) return;
+        if (identified(model) || !isObjectSchema(inner)) return;
         if (hasProperties(inner)) {
           // swagger-parser leaves the properties of the items inline until a second run
-          flattenProperties(
-            getObject(inner, 'properties')!,
-            resolveModelName(inner, `${modelName}_inner`),
-          );
+          flattenProperties(innerProperties(inner), resolveModelName(inner, `${modelName}_inner`));
           const name = resolveModelName(inner, `${modelName}_inner`);
           model.set('items', extract(inner, name, { match: true, extensions: false }));
         } else if (isComposed(inner) && flattenComposedSchemas) {
@@ -520,8 +534,126 @@ const flattenSchemas = (
     }
   };
 
+  const structuralKeywords = [
+    'properties',
+    'items',
+    'additionalProperties',
+    ...compositionKeywords,
+  ];
+
+  /** The name a schema gets when it is extracted to end a cycle, from where it was first found. */
+  const cycleName = (segments: string[]) => {
+    const [first, second, third, ...rest] = segments;
+    if (first === 'paths') {
+      const responses = segments.indexOf('responses');
+      if (responses !== -1 && segments[responses + 1] !== undefined) {
+        return `inline_response_${segments[responses + 1]}`;
+      }
+      if (segments.includes('requestBody')) return pathBody(second);
+    }
+    if (first === 'components' && second === 'schemas' && third !== undefined) {
+      const path = rest.filter((part) => !structuralKeywords.includes(part) && !/^\d+$/.test(part));
+      return [third, ...path].join('_');
+    }
+    return 'inline_model';
+  };
+
+  const children = (element: Element): [string | number, Element][] => {
+    if (isObjectElement(element)) {
+      return entries(element).filter((entry): entry is [string, Element] => entry[1] !== undefined);
+    }
+    if (isArrayElement(element)) {
+      return element.content.map((child, index) => [index, child as Element]);
+    }
+    return [];
+  };
+
+  /**
+   * A schema that has a way back to itself which none of the rules above extracted (an array whose
+   * items are the array, a map of maps) would leave the document cyclic. It is given a name, and
+   * every way back is replaced with a reference to it. Inside a resource of its own (`$id`), a
+   * reference with a fragment only is not valid: a way back to the resource itself is `#`, and one
+   * into another resource is left as it is.
+   */
+  const breakCycles = (): boolean => {
+    const targets = new Set<Element>();
+    const done = new Set<Element>();
+    const onPath = new Set<Element>();
+
+    const find = (element: Element) => {
+      onPath.add(element);
+      children(element).forEach(([, child]) => {
+        if (onPath.has(child)) targets.add(child);
+        else if (!done.has(child)) find(child);
+      });
+      onPath.delete(element);
+      done.add(element);
+    };
+    find(openApiElement);
+
+    interface Slot {
+      readonly holder: Element;
+      readonly key: string | number;
+      readonly scope: Element | undefined;
+      readonly segments: string[];
+      readonly back: boolean;
+    }
+    const slots = new Map<Schema, Slot[]>();
+    targets.forEach((target) => {
+      if (isSchemaObject(target)) slots.set(target, []);
+    });
+    if (slots.size === 0) return false;
+
+    const visited = new Set<Element>();
+    const path = new Set<Element>();
+    const collect = (element: Element, segments: string[], scope: Element | undefined) => {
+      visited.add(element);
+      path.add(element);
+      const inner = identified(element) ? element : scope;
+      children(element).forEach(([key, child]) => {
+        const here = [...segments, String(key)];
+        slots.get(child as Schema)?.push({
+          holder: element,
+          key,
+          scope: inner,
+          segments: here,
+          back: path.has(child),
+        });
+        if (!visited.has(child)) collect(child, here, inner);
+      });
+      path.delete(element);
+    };
+    collect(openApiElement, [], undefined);
+
+    let changed = false;
+    slots.forEach((list, target) => {
+      if (list.length === 0) return;
+      const component = entries(schemas).find(([, value]) => value === target);
+      let name = extracted.get(target) ?? component?.[0];
+      const moves = name === undefined;
+      if (name === undefined) {
+        // what is inside a resource of its own can't be reached from components
+        if (list[0].scope !== undefined) return;
+        name = store(resolveModelName(target, cycleName(list[0].segments)), target);
+      }
+
+      list.forEach((slot) => {
+        if (!moves && !slot.back) return;
+        let reference: ObjectElement;
+        if (slot.scope === undefined) reference = makeRef(name!);
+        else if (slot.scope === target) reference = adapter.createSchemaReference('#');
+        else return;
+        (slot.holder as ObjectElement).set(slot.key as string, reference);
+        changed = true;
+      });
+    });
+
+    return changed;
+  };
+
   flattenPaths();
   flattenDefinitions();
+  if (breakCycles()) flattenDefinitions();
   tracker.rewrite();
 };
 

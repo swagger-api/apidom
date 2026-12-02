@@ -334,8 +334,106 @@ const flattenSchemas = (
     });
   };
 
+  const structuralKeywords = ['properties', 'items', 'additionalProperties', 'allOf'];
+
+  /** The name a schema gets when it is extracted to end a cycle, from where it was first found. */
+  const cycleName = (segments: string[]) => {
+    const [first, second, ...rest] = segments;
+    if (first === 'paths') {
+      const responses = segments.indexOf('responses');
+      if (responses !== -1 && segments[responses + 1] !== undefined) {
+        return `inline_response_${segments[responses + 1]}`;
+      }
+    }
+    if (first === 'definitions' && second !== undefined) {
+      const path = rest.filter((part) => !structuralKeywords.includes(part) && !/^\d+$/.test(part));
+      return [second, ...path].join('_');
+    }
+    return 'inline_model';
+  };
+
+  const children = (element: Element): [string | number, Element][] => {
+    if (isObjectElement(element)) {
+      return entries(element).filter((entry): entry is [string, Element] => entry[1] !== undefined);
+    }
+    if (isArrayElement(element)) {
+      return element.content.map((child, index) => [index, child as Element]);
+    }
+    return [];
+  };
+
+  /**
+   * A schema that has a way back to itself which none of the rules above extracted (an array whose
+   * items are the array, a map of maps) would leave the document cyclic. It is given a name, and
+   * every way back is replaced with a reference to it.
+   */
+  const breakCycles = (): boolean => {
+    const targets = new Set<Element>();
+    const done = new Set<Element>();
+    const onPath = new Set<Element>();
+
+    const find = (element: Element) => {
+      onPath.add(element);
+      children(element).forEach(([, child]) => {
+        if (onPath.has(child)) targets.add(child);
+        else if (!done.has(child)) find(child);
+      });
+      onPath.delete(element);
+      done.add(element);
+    };
+    find(swaggerElement);
+
+    interface Slot {
+      readonly holder: Element;
+      readonly key: string | number;
+      readonly segments: string[];
+      readonly back: boolean;
+    }
+    const slots = new Map<Schema, Slot[]>();
+    targets.forEach((target) => {
+      if (isSchemaObject(target)) slots.set(target, []);
+    });
+    if (slots.size === 0) return false;
+
+    const visited = new Set<Element>();
+    const path = new Set<Element>();
+    const collect = (element: Element, segments: string[]) => {
+      visited.add(element);
+      path.add(element);
+      children(element).forEach(([key, child]) => {
+        const here = [...segments, String(key)];
+        slots
+          .get(child as Schema)
+          ?.push({ holder: element, key, segments: here, back: path.has(child) });
+        if (!visited.has(child)) collect(child, here);
+      });
+      path.delete(element);
+    };
+    collect(swaggerElement, []);
+
+    let changed = false;
+    slots.forEach((list, target) => {
+      if (list.length === 0) return;
+      const definition = entries(definitions).find(([, value]) => value === target);
+      let name = extracted.get(target) ?? definition?.[0];
+      const moves = name === undefined;
+      if (name === undefined) {
+        name = store(resolveModelName(target, cycleName(list[0].segments)), target);
+      }
+
+      list.forEach((slot) => {
+        if (!moves && !slot.back) return;
+        (slot.holder as ObjectElement).set(slot.key as string, makeRef(name!));
+        changed = true;
+      });
+    });
+
+    return changed;
+  };
+
   flattenPaths();
   flattenDefinitions();
+  if (breakCycles()) flattenDefinitions();
   tracker.rewrite();
 };
 

@@ -1,10 +1,16 @@
 import { expect } from 'chai';
 import dedent from 'dedent';
-import { toValue } from '@swagger-api/apidom-core';
+import { toValue, dispatchRefractorPlugins, ObjectElement } from '@swagger-api/apidom-core';
 import { parse } from '@swagger-api/apidom-parser-adapter-yaml-1-2';
 import { isJSONReferenceElement } from '@swagger-api/apidom-ns-json-schema-draft-4';
 
-import { SwaggerElement, refractorPluginFlattenSchemas } from '../../../../src/index.ts';
+import {
+  SwaggerElement,
+  refractorPluginFlattenSchemas,
+  createToolbox,
+  keyMap,
+  getNodeType,
+} from '../../../../src/index.ts';
 import type { RefractorPluginFlattenSchemasOptions } from '../../../../src/index.ts';
 
 const flatten = async (yaml: string, options: RefractorPluginFlattenSchemasOptions = {}) => {
@@ -13,6 +19,27 @@ const flatten = async (yaml: string, options: RefractorPluginFlattenSchemasOptio
     plugins: [refractorPluginFlattenSchemas(options)],
   }) as SwaggerElement;
 };
+
+const flattenCyclic = async (yaml: string, makeCycle: (swaggerElement: SwaggerElement) => void) => {
+  const apiDOM = await parse(dedent(yaml));
+  const swaggerElement = SwaggerElement.refract(apiDOM.result) as SwaggerElement;
+  makeCycle(swaggerElement);
+  dispatchRefractorPlugins(swaggerElement, [refractorPluginFlattenSchemas()], {
+    toolboxCreator: createToolbox,
+    visitorOptions: { keyMap, nodeTypeGetter: getNodeType },
+  });
+  // serializable: no cyclic structure left
+  return JSON.parse(JSON.stringify(toValue(swaggerElement)));
+};
+
+const responseSchema = (swaggerElement: SwaggerElement) =>
+  swaggerElement
+    .get('paths')
+    .get('/nodes')
+    .get('get')
+    .get('responses')
+    .get('200')
+    .get('schema') as ObjectElement;
 
 describe('refractor', function () {
   context('plugins', function () {
@@ -375,6 +402,68 @@ describe('refractor', function () {
           ).to.deep.equal(value);
         },
       );
+
+      context('given a schema that contains itself, which no rule extracts', function () {
+        const responseYaml = `
+          swagger: '2.0'
+          paths:
+            /nodes:
+              get:
+                responses:
+                  '200':
+                    description: ok
+                    schema:
+                      type: array
+                      items: {}
+        `;
+
+        specify('should end the cycle of an array in a reference', async function () {
+          const value = await flattenCyclic(responseYaml, (swaggerElement) => {
+            const schema = responseSchema(swaggerElement);
+            schema.set('items', schema);
+          });
+
+          expect(value.paths['/nodes'].get.responses['200'].schema).to.deep.equal({
+            $ref: '#/definitions/inline_response_200',
+          });
+          expect(value.definitions).to.deep.equal({
+            inline_response_200: {
+              type: 'array',
+              items: { $ref: '#/definitions/inline_response_200' },
+            },
+          });
+        });
+
+        specify('should end the cycle of a definition in a reference to it', async function () {
+          const yaml = `
+            swagger: '2.0'
+            definitions:
+              Node:
+                type: array
+                items: {}
+          `;
+          const value = await flattenCyclic(yaml, (swaggerElement) => {
+            const node = (swaggerElement.get('definitions') as ObjectElement).get(
+              'Node',
+            ) as ObjectElement;
+            node.set('items', node);
+          });
+
+          expect(value.definitions).to.deep.equal({
+            Node: { type: 'array', items: { $ref: '#/definitions/Node' } },
+          });
+        });
+
+        specify('should be idempotent', async function () {
+          const value = await flattenCyclic(responseYaml, (swaggerElement) => {
+            const schema = responseSchema(swaggerElement);
+            schema.set('items', schema);
+          });
+          const again = toValue(await flatten(JSON.stringify(value)));
+
+          expect(again).to.deep.equal(value);
+        });
+      });
 
       context('given identical inline schemas', function () {
         const yaml = `

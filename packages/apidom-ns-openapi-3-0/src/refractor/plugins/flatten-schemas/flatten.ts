@@ -649,6 +649,8 @@ const flattenSchemas = (
       readonly holder: Element;
       readonly key: string | number;
       readonly scope: Element | undefined;
+      /** How many of the segments lead to the scope. */
+      readonly scopeDepth: number;
       readonly segments: string[];
       readonly back: boolean;
     }
@@ -660,21 +662,26 @@ const flattenSchemas = (
       element: Element,
       segments: string[],
       scope: Element | undefined,
+      scopeDepth: number,
       ancestors: Element[],
     ) => {
       const target = targets.find((candidate) => isSame(candidate, element));
       const back = ancestors.some((ancestor) => isSame(ancestor, element));
-      if (target !== undefined) slots.get(target)!.push({ holder, key, scope, segments, back });
+      if (target !== undefined) {
+        slots.get(target)!.push({ holder, key, scope, scopeDepth, segments, back });
+      }
       if (back || visited.has(element)) return;
       visited.add(element);
-      const inner = identified(element) ? element : scope;
+      const identifiedHere = identified(element);
+      const inner = identifiedHere ? element : scope;
+      const innerDepth = identifiedHere ? segments.length : scopeDepth;
       children(element).forEach(([childKey, child]) => {
         const here = [...segments, String(childKey)];
-        collect(element, childKey, child, here, inner, [...ancestors, element]);
+        collect(element, childKey, child, here, inner, innerDepth, [...ancestors, element]);
       });
     };
     locations.forEach(({ holder, key, segments }) => {
-      collect(holder, key, get(holder, key as string)!, segments, undefined, []);
+      collect(holder, key, get(holder, key as string)!, segments, undefined, 0, []);
     });
 
     let changed = false;
@@ -683,9 +690,24 @@ const flattenSchemas = (
       const component = entries(schemas).find(([, value]) => isSame(value!, target));
       let name = extracted.get(target as Schema) ?? component?.[0];
       const moves = name === undefined;
+      if (name === undefined && list[0].scope !== undefined) {
+        // what is inside a resource of its own can't be reached from components, so it stays
+        // where it is, and the ways back to it inside the same resource are relative to it
+        const [first] = list;
+        const pointer = toFragment(first.segments.slice(first.scopeDepth));
+        list.forEach((slot) => {
+          if (!slot.back || slot.scope === undefined) return;
+          let reference: ObjectElement;
+          if (isSame(slot.scope, target)) reference = adapter.createSchemaReference('#');
+          else if (isSame(slot.scope, first.scope!))
+            reference = adapter.createSchemaReference(pointer);
+          else return;
+          (slot.holder as ObjectElement).set(slot.key as string, reference);
+          changed = true;
+        });
+        return;
+      }
       if (name === undefined) {
-        // what is inside a resource of its own can't be reached from components
-        if (list[0].scope !== undefined) return;
         name = store(
           resolveModelName(target as Schema, cycleName(list[0].segments)),
           target as Schema,

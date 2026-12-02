@@ -1,0 +1,21 @@
+openapi: 3.2.0
+info:
+  title: back reference
+  version: '1'
+paths:
+  /things:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: './shared.yaml#/components/schemas/Thing'
+components:
+  schemas:
+    Local:
+      type: object
+      properties:
+        name:
+          type: string

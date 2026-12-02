@@ -199,6 +199,29 @@ describe('flatten', function () {
         },
       );
 
+      context(
+        'given an external fragment with a chain of schema references that ends in a cycle',
+        function () {
+          specify('should not leave a reference unresolved (replace)', async function () {
+            const parseResult = await flatten(fixture('fragment-chain'), {
+              dereference: { circular: 'replace' },
+            });
+
+            assert.isFalse(some(isRefElement, parseResult));
+            assert.deepEqual(toValue(parseResult.api).components.schemas, {
+              inline_response_200: {
+                type: 'object',
+                properties: { child: ref('inline_response_200_child_child') },
+              },
+              inline_response_200_child_child: {
+                type: 'object',
+                properties: { child: ref('inline_response_200_child_child') },
+              },
+            });
+          });
+        },
+      );
+
       context('given circular external references', function () {
         const circularEntry = path.join(__dirname, 'fixtures', 'circular', 'entry.yaml');
         const schemaOf = (response: any) => response.content['application/json'].schema;

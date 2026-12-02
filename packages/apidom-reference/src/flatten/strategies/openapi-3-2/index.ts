@@ -1,10 +1,11 @@
-import { Element, ObjectElement, ParseResultElement } from '@swagger-api/apidom-core';
+import { ArrayElement, Element, ObjectElement, ParseResultElement } from '@swagger-api/apidom-core';
 import {
   mediaTypes,
   isOpenApi3_2Element,
   isReferenceElement,
   isPathItemElement,
   isSchemaElement,
+  SchemaElement,
   refractorPluginFlattenSchemas,
   createToolbox,
   keyMap,
@@ -44,6 +45,12 @@ const toolkit: FlattenToolkit = {
     isSchemaElement(element) && element.meta.hasKey('ancestorsSchemaIdentifiers')
       ? resolveSchema$idField(baseURI, element)
       : undefined,
+  isSchema: (element: Element) => isSchemaElement(element),
+  createSchemaReference: (uri: string) => {
+    const schemaElement = new SchemaElement({ $ref: uri });
+    schemaElement.setMetaProperty('ancestorsSchemaIdentifiers', new ArrayElement());
+    return schemaElement as unknown as ObjectElement;
+  },
   plugin: refractorPluginFlattenSchemas,
   createToolbox,
   keyMap,

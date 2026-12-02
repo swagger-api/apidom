@@ -122,18 +122,30 @@ const flattenSchemas = (
 
   const extracted = createSchemaRegistry<string>();
 
+  const uniqueName = (key: string) => {
+    const base = key.replace(/[^a-z_.A-Z0-9 ]/g, '');
+    let count = 0;
+    for (;;) {
+      const name = count > 0 ? `${base}_${count}` : base;
+      if (definitions === undefined || !definitions.hasKey(name)) return name;
+      count += 1;
+    }
+  };
+
   /** Adds an extracted schema to `definitions` and returns the name it is stored under. */
   const store = (name: string, schema: Schema): string => {
     const known = extracted.get(schema);
     if (known !== undefined) return known;
-    generated.set(signature(schema), name);
+    // the name was chosen before the schema's own properties were flattened, which may have taken it
+    const unique = definitions?.hasKey(name) ? uniqueName(name) : name;
+    generated.set(signature(schema), unique);
     if (definitions === undefined) {
       definitions = new DefinitionsElement();
       swaggerElement.set('definitions', definitions);
     }
-    definitions.set(name, schema);
-    extracted.set(schema, name);
-    return name;
+    definitions.set(unique, schema);
+    extracted.set(schema, unique);
+    return unique;
   };
 
   const makeRef = (name: string) => {
@@ -149,16 +161,6 @@ const flattenSchemas = (
       if (key.startsWith('x-') && value !== undefined) reference.set(key, value.clone());
     });
     return reference;
-  };
-
-  const uniqueName = (key: string) => {
-    const base = key.replace(/[^a-z_.A-Z0-9 ]/g, '');
-    let count = 0;
-    for (;;) {
-      const name = count > 0 ? `${base}_${count}` : base;
-      if (definitions === undefined || !definitions.hasKey(name)) return name;
-      count += 1;
-    }
   };
 
   const resolveModelName = (schema: Schema, key: string) =>

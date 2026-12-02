@@ -375,6 +375,81 @@ describe('refractor', function () {
         ).to.deep.equal(value);
       });
 
+      specify('should not overwrite a nested schema that has the same title', async function () {
+        const value = toValue(
+          await flatten(`
+            openapi: 3.1.0
+            components:
+              schemas:
+                Pet:
+                  type: object
+                  properties:
+                    owner:
+                      type: object
+                      title: Shared
+                      required: [id]
+                      properties:
+                        child:
+                          type: object
+                          title: Shared
+                          properties:
+                            name:
+                              type: string
+          `),
+        );
+
+        expect(value.components.schemas).to.deep.equal({
+          Pet: { type: 'object', properties: { owner: { $ref: '#/components/schemas/Shared_1' } } },
+          Shared: { type: 'object', title: 'Shared', properties: { name: { type: 'string' } } },
+          Shared_1: {
+            type: 'object',
+            title: 'Shared',
+            required: ['id'],
+            properties: { child: { $ref: '#/components/schemas/Shared' } },
+          },
+        });
+      });
+
+      specify('should keep the array of a map of arrays in a response', async function () {
+        const value = toValue(
+          await flatten(`
+            openapi: 3.1.0
+            paths:
+              /pets:
+                get:
+                  responses:
+                    '200':
+                      description: pets by owner
+                      content:
+                        application/json:
+                          schema:
+                            type: object
+                            additionalProperties:
+                              type: array
+                              minItems: 1
+                              items:
+                                type: object
+                                properties:
+                                  id:
+                                    type: integer
+          `),
+        );
+
+        expect(
+          value.paths['/pets'].get.responses['200'].content['application/json'].schema,
+        ).to.deep.equal({
+          type: 'object',
+          additionalProperties: {
+            type: 'array',
+            minItems: 1,
+            items: { $ref: '#/components/schemas/inline_response_map_items200' },
+          },
+        });
+        expect(value.components.schemas).to.deep.equal({
+          inline_response_map_items200: { type: 'object', properties: { id: { type: 'integer' } } },
+        });
+      });
+
       context('given identical inline schemas', function () {
         const yaml = `
           openapi: 3.1.0

@@ -213,10 +213,12 @@ const flattenSchemas = (
   const store = (name: string, schema: Schema): string => {
     const known = extracted.get(schema);
     if (known !== undefined) return known;
-    generated.set(signature(schema), name);
-    ensureSchemas().set(name, schema);
-    extracted.set(schema, name);
-    return name;
+    // the name was chosen before the schema's own properties were flattened, which may have taken it
+    const unique = schemas?.hasKey(name) ? uniqueName(name) : name;
+    generated.set(signature(schema), unique);
+    ensureSchemas().set(unique, schema);
+    extracted.set(schema, unique);
+    return unique;
   };
 
   /** The inline schema is dropped in favour of an identical, already extracted one. */
@@ -401,15 +403,22 @@ const flattenSchemas = (
     }
   };
 
-  const flattenMapSchema = (inner: Schema, key: string, pathname: string, map: Schema) => {
+  /** Replaces `holder[field]`, the `additionalProperties` of a map or the `items` of an array. */
+  const flattenMapSchema = (
+    inner: Schema,
+    key: string,
+    pathname: string,
+    holder: Schema,
+    field = 'additionalProperties',
+  ) => {
     if (hasProperties(inner)) {
       flattenProperties(getObject(inner, 'properties')!, pathname);
       const name = resolveModelName(inner, key);
-      map.set('additionalProperties', extract(inner, name, { match: true, extensions: false }));
+      holder.set(field, extract(inner, name, { match: true, extensions: false }));
     } else if (isComposed(inner) && flattenComposedSchemas) {
       flattenComposedSchema(inner, key);
       const name = resolveModelName(inner, key);
-      map.set('additionalProperties', extract(inner, name, { match: false, extensions: false }));
+      holder.set(field, extract(inner, name, { match: false, extensions: false }));
     }
   };
 
@@ -441,7 +450,7 @@ const flattenSchemas = (
               const innerItems = items(inner);
               if (isObjectSchema(innerItems)) {
                 key = `inline_response_map_items${key}`;
-                flattenMapSchema(innerItems, key, pathname, mediaSchema);
+                flattenMapSchema(innerItems, key, pathname, inner, 'items');
               }
             }
           }

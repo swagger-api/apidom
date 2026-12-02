@@ -47,6 +47,8 @@ export interface FlattenSchemasAdapter {
   /** Whether an element is a reference whose `$ref` is followed (Reference, Path Item, Schema). */
   isReference(element: Element): boolean;
   isDiscriminator(element: Element): boolean;
+  /** Whether an element is a Schema. */
+  isSchema(element: Element): boolean;
   /**
    * The keyword that makes a schema a resource of its own (`$id`), if the version has one. A
    * reference with only a fragment (`#/components/schemas/X`) resolves inside the resource it is
@@ -580,60 +582,22 @@ const flattenSchemas = (
     isObjectElement(b) &&
     (a === b || (a.content.length > 0 && sameSchema(a, b)));
 
-  interface Location {
-    readonly holder: Element;
-    readonly key: string | number;
-    readonly segments: string[];
-  }
-
-  /** Where the walk above looks for schemas. */
-  const schemaLocations = (): Location[] => {
-    const locations: Location[] = [];
-    const add = (holder: Element | undefined, key: string, segments: string[]) => {
-      if (isObjectElement(get(holder, key))) locations.push({ holder: holder!, key, segments });
-    };
-    const addContent = (container: Element | undefined, segments: string[]) => {
-      entries(getObject(container, 'content')).forEach(([mediaTypeName, media]) => {
-        add(media, 'schema', [...segments, 'content', mediaTypeName, 'schema']);
-      });
-    };
-
-    entries(getObject(openApiElement, 'paths')).forEach(([pathname, pathItem]) => {
-      if (pathname.startsWith('x-') || !isObjectElement(pathItem)) return;
-      adapter.operations(pathItem).forEach((operation) => {
-        const operationSegments = ['paths', pathname, 'operation'];
-        addContent(get(operation, 'requestBody'), [...operationSegments, 'requestBody']);
-        const parameters = get(operation, 'parameters');
-        if (isArrayElement(parameters)) {
-          parameters.content.forEach((parameter, i) => {
-            add(parameter as Element, 'schema', [...operationSegments, 'parameters', String(i)]);
-          });
-        }
-        entries(getObject(operation, 'responses')).forEach(([code, response]) => {
-          if (code.startsWith('x-')) return;
-          addContent(response, ['paths', pathname, 'responses', code]);
-        });
-      });
-    });
-    entries(schemas).forEach(([name]) => add(schemas, name, ['components', 'schemas', name]));
-    return locations;
-  };
-
   /**
    * A schema that has a way back to itself which none of the rules above extracted (an array whose
-   * items are the array, a map of maps) would leave the document cyclic. It is given a name, and
-   * every way back is replaced with a reference to it. Inside a resource of its own (`$id`), a
-   * reference with a fragment only is not valid: a way back to the resource itself is `#`, and one
-   * into another resource is left as it is.
+   * items are the array, a map of maps) would leave the document cyclic, wherever it is: unlike
+   * the extraction, which follows swagger-parser's walk, this looks at the whole document. The
+   * schema is given a name, and every way back is replaced with a reference to it. Inside a
+   * resource of its own (`$id`), a reference with a fragment only is not valid: a way back to the
+   * resource itself is `#`, and one into another resource is left as it is.
    */
   const breakCycles = (): boolean => {
-    const locations = schemaLocations();
-
     // the schemas that are reached again from inside themselves
     const targets: Element[] = [];
     const done = new Set<Element>();
     const find = (element: Element, ancestors: Element[]) => {
-      const ancestor = ancestors.find((candidate) => isSame(candidate, element));
+      const ancestor = adapter.isSchema(element)
+        ? ancestors.find((candidate) => isSame(candidate, element))
+        : undefined;
       if (ancestor !== undefined) {
         if (!targets.includes(ancestor)) targets.push(ancestor);
         return;
@@ -642,7 +606,7 @@ const flattenSchemas = (
       done.add(element);
       children(element).forEach(([, child]) => find(child, [...ancestors, element]));
     };
-    locations.forEach(({ holder, key }) => find(get(holder, key as string)!, []));
+    find(openApiElement, []);
     if (targets.length === 0) return false;
 
     interface Slot {
@@ -680,8 +644,8 @@ const flattenSchemas = (
         collect(element, childKey, child, here, inner, innerDepth, [...ancestors, element]);
       });
     };
-    locations.forEach(({ holder, key, segments }) => {
-      collect(holder, key, get(holder, key as string)!, segments, undefined, 0, []);
+    children(openApiElement).forEach(([key, child]) => {
+      collect(openApiElement, key, child, [String(key)], undefined, 0, [openApiElement]);
     });
 
     let changed = false;

@@ -434,6 +434,41 @@ describe('refractor', function () {
           });
         });
 
+        specify(
+          'should end the cycle of a schema outside the places that are flattened',
+          async function () {
+            // swagger-parser does not flatten the parameters of a Path Item, but it never leaves a
+            // document cyclic
+            const yaml = `
+            swagger: '2.0'
+            paths:
+              /nodes:
+                parameters:
+                  - name: body
+                    in: body
+                    schema:
+                      type: array
+                      items: {}
+          `;
+            const value = await flattenCyclic(yaml, (swaggerElement) => {
+              const parameter = swaggerElement
+                .get('paths')
+                .get('/nodes')
+                .get('parameters')
+                .get(0) as ObjectElement;
+              const body = parameter.get('schema') as ObjectElement;
+              body.set('items', body);
+            });
+
+            expect(value.paths['/nodes'].parameters[0].schema).to.deep.equal({
+              $ref: '#/definitions/inline_model',
+            });
+            expect(value.definitions).to.deep.equal({
+              inline_model: { type: 'array', items: { $ref: '#/definitions/inline_model' } },
+            });
+          },
+        );
+
         specify('should end the cycle of a definition in a reference to it', async function () {
           const yaml = `
             swagger: '2.0'

@@ -290,6 +290,47 @@ describe('refractor', function () {
         expect(Object.keys(value.definitions)).to.deep.equal(['inline_response_200']);
       });
 
+      specify('should leave extensions of paths alone', async function () {
+        const value = toValue(
+          await flatten(`
+            swagger: '2.0'
+            paths:
+              x-template:
+                get:
+                  responses:
+                    '200':
+                      description: template
+                      schema:
+                        type: object
+                        properties:
+                          id:
+                            type: integer
+              /pets:
+                get:
+                  responses:
+                    '200':
+                      description: pets
+                      schema:
+                        type: object
+                        properties:
+                          name:
+                            type: string
+          `),
+        );
+
+        expect(value.paths['x-template']).to.deep.equal({
+          get: {
+            responses: {
+              '200': {
+                description: 'template',
+                schema: { type: 'object', properties: { id: { type: 'integer' } } },
+              },
+            },
+          },
+        });
+        expect(Object.keys(value.definitions)).to.deep.equal(['inline_response_200']);
+      });
+
       context('given identical inline schemas', function () {
         const yaml = `
           swagger: '2.0'

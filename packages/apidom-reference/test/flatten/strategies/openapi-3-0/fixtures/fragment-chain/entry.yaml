@@ -1,0 +1,8 @@
+openapi: 3.0.3
+info: {title: fragment chain, version: '1'}
+paths:
+  /nodes:
+    get:
+      responses:
+        '200':
+          $ref: ./fragment.yaml#/Response

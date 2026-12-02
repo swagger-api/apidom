@@ -3,6 +3,8 @@ import {
   mediaTypes,
   isOpenApi3_0Element,
   isReferenceElement,
+  isSchemaElement,
+  ReferenceElement,
   isPathItemElement,
   refractorPluginFlattenSchemas,
   createToolbox,
@@ -28,6 +30,12 @@ const toolkit: FlattenToolkit = {
   isReference: (element: Element) =>
     isReferenceElement(element) ||
     (isPathItemElement(element) && (element as ObjectElement).hasKey('$ref')),
+  isSchema: (element: Element) => isSchemaElement(element),
+  createSchemaReference: (uri: string) => {
+    const referenceElement = new ReferenceElement({ $ref: uri });
+    referenceElement.setMetaProperty('referenced-element', 'schema');
+    return referenceElement as unknown as ObjectElement;
+  },
   plugin: refractorPluginFlattenSchemas,
   createToolbox,
   keyMap,

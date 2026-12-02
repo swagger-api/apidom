@@ -12,6 +12,8 @@ import {
   parse,
   FlattenError,
   ReferenceSet,
+  Resolver,
+  File,
 } from '../../../../src/index.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -243,6 +245,165 @@ describe('flatten', function () {
               type: 'object',
               properties: { avatar: { $anchor: 'avatar', type: 'string' } },
             },
+          });
+        });
+      });
+
+      context(
+        'given an external fragment with a chain of schema references that ends in a cycle',
+        function () {
+          specify('should not leave a reference unresolved (replace)', async function () {
+            const parseResult = await flatten(fixture('fragment-chain'), {
+              dereference: { circular: 'replace' },
+            });
+
+            assert.isFalse(some(isRefElement, parseResult));
+            assert.deepEqual(toValue(parseResult.api).components.schemas, {
+              inline_response_200: {
+                type: 'object',
+                properties: { child: ref('inline_response_200_child_child') },
+              },
+              inline_response_200_child_child: {
+                type: 'object',
+                properties: { child: ref('inline_response_200_child_child') },
+              },
+            });
+          });
+        },
+      );
+
+      context('given a reference with siblings that have references', function () {
+        specify('should resolve them against the document of the reference', async function () {
+          const parseResult = await flatten(fixture('sibling-refs'));
+
+          assert.deepEqual(toValue(parseResult.api).components.schemas, {
+            Owner: { type: 'object', properties: { pet: ref('Owner_pet') } },
+            Owner_pet: {
+              type: 'object',
+              properties: { name: { type: 'string', minLength: 1 } },
+            },
+          });
+        });
+      });
+
+      context('given equal references in schemas with different $id', function () {
+        specify(
+          'should resolve the references inside them against their own $id',
+          async function () {
+            const parseResult = await flatten(fixture('scoped-siblings'));
+
+            assert.deepEqual(toValue(parseResult.api).components.schemas, {
+              A: { $id: 'a/base.json', type: 'object', properties: { wrapped: ref('A_wrapped') } },
+              B: { $id: 'b/base.json', type: 'object', properties: { wrapped: ref('B_wrapped') } },
+              A_wrapped: { type: 'object', properties: { name: { type: 'string', enum: ['a'] } } },
+              B_wrapped: { type: 'object', properties: { name: { type: 'string', enum: ['b'] } } },
+            });
+          },
+        );
+      });
+
+      context('given a cycle in a schema referenced with siblings', function () {
+        specify('should keep the siblings out of the cycle (replace)', async function () {
+          const parseResult = await flatten(fixture('cycle-siblings'), {
+            dereference: { circular: 'replace' },
+          });
+
+          assert.deepEqual(toValue(parseResult.api).components.schemas, {
+            inline_response_200: {
+              type: 'object',
+              properties: { child: ref('inline_response_200_child_child') },
+              maxProperties: 1,
+            },
+            inline_response_200_child_child: {
+              type: 'object',
+              properties: { child: ref('inline_response_200_child_child') },
+            },
+          });
+        });
+      });
+
+      context('given a cycle in a schema with an $id', function () {
+        specify('should end the cycle in a reference (replace)', async function () {
+          const parseResult = await flatten(fixture('recursive-id'), {
+            dereference: { circular: 'replace' },
+          });
+
+          assert.isFalse(some(isRefElement, parseResult));
+          assert.deepEqual(toValue(parseResult.api).components.schemas, {
+            inline_response_200: {
+              $id: 'urn:node',
+              type: 'object',
+              properties: { child: ref('inline_response_200') },
+            },
+          });
+        });
+      });
+
+      context('given a reference with a query only', function () {
+        specify('should resolve it against the entry document', async function () {
+          const files: Record<string, string> = {
+            'https://example.com/api?rev=1.yaml': [
+              'openapi: 3.1.0',
+              'info: {title: query, version: 1.0.0}',
+              'components:',
+              '  schemas:',
+              '    Pet:',
+              '      $ref: ?rev=2.yaml#/components/schemas/Pet',
+            ].join('\n'),
+            'https://example.com/api?rev=2.yaml': [
+              'openapi: 3.1.0',
+              'info: {title: query, version: 2.0.0}',
+              'components:',
+              '  schemas:',
+              '    Pet:',
+              '      type: object',
+              '      properties:',
+              '        name:',
+              '          type: string',
+            ].join('\n'),
+          };
+          class MemoryResolver extends Resolver {
+            readonly files: Record<string, string>;
+
+            readonly requested: string[] = [];
+
+            constructor(memory: Record<string, string>) {
+              super({ name: 'memory' });
+              this.files = memory;
+            }
+
+            canRead(file: File) {
+              return file.uri in this.files;
+            }
+
+            async read(file: File) {
+              this.requested.push(file.uri);
+              return Buffer.from(this.files[file.uri]);
+            }
+          }
+          const resolver = new MemoryResolver(files);
+
+          // in browsers, the URI of a query is not taken for a file system path
+          const globals = globalThis as any;
+          const { window: windowBefore, location: locationBefore } = globals;
+          globals.window = globals;
+          globals.location = new URL('https://example.com/');
+          let parseResult;
+          try {
+            parseResult = await flatten('https://example.com/api?rev=1.yaml', {
+              resolve: { resolvers: [resolver] },
+            });
+          } finally {
+            globals.window = windowBefore;
+            globals.location = locationBefore;
+          }
+
+          assert.deepEqual(resolver.requested, [
+            'https://example.com/api?rev=1.yaml',
+            'https://example.com/api?rev=2.yaml',
+          ]);
+          assert.deepEqual(toValue(parseResult.api).components.schemas, {
+            Pet: { type: 'object', properties: { name: { type: 'string' } } },
           });
         });
       });

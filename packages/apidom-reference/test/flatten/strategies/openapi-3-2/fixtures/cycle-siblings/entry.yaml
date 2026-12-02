@@ -1,0 +1,13 @@
+openapi: 3.2.0
+info: {title: cycle siblings, version: '1'}
+paths:
+  /nodes:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: ./models.yaml#/components/schemas/Node
+                maxProperties: 1

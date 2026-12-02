@@ -1,14 +1,21 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assert } from 'chai';
-import { toValue } from '@swagger-api/apidom-core';
+import { toValue, some, isRefElement, RefElement } from '@swagger-api/apidom-core';
 import { evaluate } from '@swagger-api/apidom-json-pointer/modern';
 import { isJSONReferenceElement } from '@swagger-api/apidom-ns-openapi-2';
 
-import { flatten, FlattenError } from '../../../../src/index.ts';
+import {
+  flatten,
+  flattenApiDOM,
+  dereference,
+  FlattenError,
+  ReferenceSet,
+} from '../../../../src/index.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const entryFilePath = path.join(__dirname, 'fixtures', 'entry.yaml');
+const fixture = (name: string) => path.join(__dirname, 'fixtures', name, 'entry.yaml');
 
 const ref = (name: string) => ({ $ref: `#/definitions/${name}` });
 
@@ -42,32 +49,85 @@ describe('flatten', function () {
         assert.isTrue(isJSONReferenceElement(schema));
       });
 
+      specify('should ignore a ReferenceSet passed for dereferencing', async function () {
+        const parseResult = await flatten(entryFilePath, {
+          dereference: { refSet: new ReferenceSet() },
+        });
+
+        assert.deepEqual(toValue(parseResult.api), toValue((await flatten(entryFilePath)).api));
+      });
+
+      context('given an external reference back into the entry document', function () {
+        specify('should inline the referenced schema', async function () {
+          const parseResult = await flatten(fixture('back-reference'));
+
+          assert.deepEqual(toValue(parseResult.api).definitions, {
+            Local: { type: 'object', properties: { name: { type: 'string' } } },
+            inline_response_200: {
+              type: 'object',
+              properties: { local: ref('inline_response_200_local') },
+            },
+            inline_response_200_local: { type: 'object', properties: { name: { type: 'string' } } },
+          });
+        });
+      });
+
       context('given circular external references', function () {
         const circularEntry = path.join(__dirname, 'fixtures', 'circular', 'entry.yaml');
         const schemaOf = (response: any) => response.schema;
         const schemasOf = (api: any) => api.definitions;
         const nameOf = ($ref: string) => $ref.slice('#/definitions/'.length);
 
+        const assertCyclesEnded = (apiElement: any) => {
+          // serializable: no cyclic structure and no RefElement left
+          const api = JSON.parse(JSON.stringify(toValue(apiElement)));
+          const schemas = schemasOf(api);
+
+          const node = nameOf(schemaOf(api.paths['/nodes'].get.responses['200']).$ref);
+          assert.deepEqual(schemas[node].properties.children.items, {
+            $ref: `#/definitions/${node}`,
+          });
+
+          const pet = nameOf(schemaOf(api.paths['/pets'].get.responses['200']).$ref);
+          const person = nameOf(schemas[pet].properties.owner.$ref);
+          assert.deepEqual(schemas[person].properties.pets.items, {
+            $ref: `#/definitions/${pet}`,
+          });
+        };
+
         (['ignore', 'replace'] as const).forEach((circular) => {
           specify(
             `should end cycles in references to the extracted schemas (${circular})`,
             async function () {
               const parseResult = await flatten(circularEntry, { dereference: { circular } });
-              // serializable: no cyclic structure and no RefElement left
-              const api = JSON.parse(JSON.stringify(toValue(parseResult.api)));
-              const schemas = schemasOf(api);
 
-              const node = nameOf(schemaOf(api.paths['/nodes'].get.responses['200']).$ref);
-              assert.deepEqual(schemas[node].properties.children.items, {
-                $ref: `#/definitions/${node}`,
-              });
-
-              const pet = nameOf(schemaOf(api.paths['/pets'].get.responses['200']).$ref);
-              const person = nameOf(schemas[pet].properties.owner.$ref);
-              assert.deepEqual(schemas[person].properties.pets.items, {
-                $ref: `#/definitions/${pet}`,
-              });
+              assertCyclesEnded(parseResult.api);
             },
+          );
+        });
+
+        specify('should flatten dereferenced ApiDOM that has cycles', async function () {
+          const dereferenced = await dereference(circularEntry, {
+            dereference: { circular: 'ignore' },
+          });
+          const flattened = await flattenApiDOM(dereferenced, {
+            resolve: { baseURI: circularEntry },
+          });
+
+          assertCyclesEnded(flattened.api);
+        });
+
+        specify('should leave the result of a custom circularReplacer alone', async function () {
+          const circularReplacer = (refElement: RefElement) => {
+            refElement.meta.set('custom', true);
+            return refElement;
+          };
+          const parseResult = await flatten(circularEntry, {
+            dereference: { circular: 'replace', circularReplacer },
+          });
+
+          assert.isTrue(
+            some((element) => isRefElement(element) && element.meta.hasKey('custom'), parseResult),
           );
         });
 

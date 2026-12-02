@@ -44,5 +44,9 @@ Opt-in `dereference.strategyOpts['openapi-3-0']` options; defaults keep the beha
   - Inlined external non-object schemas stay inline at every use.
   - The `mapping` of a discriminator is not followed by dereferencing, so in what an external document brings in its values are rewritten to references to that document (`/abs/ext.yaml#/components/schemas/Cat`), which leaves an external reference in the flattened document. What the reference carries itself (its siblings) is relative to the entry and is not rewritten.
   - References to the entry by URI inside a schema with an `$id` are not written with a fragment only, which would resolve inside the resource.
+  - swagger-parser has no `$id`, `$anchor` or `$self` handling at all (and never leaves a cycle, because it keeps references), so these stay open, as they would be there:
+    - a cycle between resources of different `$id` (A contains B, B points back to A) stays cyclic, which a result that must serialize can't have; the plugin leaves it, because it has no base URI to write a reference with;
+    - with `circular: 'replace'`, a marker for a named fragment (`$anchor`, `#node`) is not resolved and stays a RefElement;
+    - a relative `$id` of an external schema is kept as written, so it identifies another URI once the schema is in the entry document.
   - Schemas inside a schema with an `$id` (3.1+) stay inline: a reference with a fragment only would resolve inside that resource (see the plugin's spec).
   - Extracted external schemas get flatten names, not names derived from the reference (unlike swagger-parser's `resolve`).

@@ -216,6 +216,7 @@ const flattenSchemas = (
     // the name was chosen before the schema's own properties were flattened, which may have taken it
     const unique = schemas?.hasKey(name) ? uniqueName(name) : name;
     generated.set(signature(schema), unique);
+    tracker.stored(schema);
     ensureSchemas().set(unique, schema);
     extracted.set(schema, unique);
     return unique;

@@ -24,7 +24,7 @@ depends-on: [apidom-core]
 
   Each of these is always stored as its own definition, but its signature is still registered, so a later site that does look for a match can reuse it.
 - Cyclic schemas, as left by dereferencing circular references, are flattened into a serializable document. A schema reached again is not extracted a second time; it becomes a `$ref` to its first extraction. Dereferencing transcludes a shallow copy that shares its members with the referenced schema, so a copy and its origin count as the same schema. Signatures write a cycle as the distance to the element it returns to, so identical cyclic schemas still match.
-- Internal references (`$ref`, and in OAS 3 `discriminator.mapping`) that pointed at or into a moved schema are rewritten to its new location. This also covers a schema dropped in favour of an identical one: a reference into the dropped schema follows the matching part of the retained schema, also when that part is extracted later.
+- Internal references (`$ref`, and in OAS 3 `discriminator.mapping`) that pointed at or into a moved schema are rewritten to its new location. This also covers a schema dropped in favour of an identical one: a reference into the dropped schema follows the matching part of the retained schema, also when that part is extracted later. The parts are paired with the shape the retained schema had when it was extracted, which is the shape its signature describes, not the one it has by then.
 
 ## Decisions
 

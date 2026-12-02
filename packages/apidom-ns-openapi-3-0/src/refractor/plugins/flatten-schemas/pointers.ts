@@ -107,9 +107,36 @@ const indexPointers = (root: Element): Map<Element, Token[]> => {
 };
 
 /**
+ * The elements of a schema as they were when it was extracted, by member name and array index.
+ */
+interface Shape {
+  readonly element: Element;
+  readonly members: Map<string, Shape>;
+  readonly items: Shape[];
+}
+
+const shapeOf = (element: Element, ancestors: Element[] = []): Shape => {
+  const shape: Shape = { element, members: new Map(), items: [] };
+  if (ancestors.includes(element)) return shape; // cyclic element graphs
+  ancestors.push(element);
+  if (isObjectElement(element)) {
+    element.content.forEach((member) => {
+      if (!isMemberElement(member) || member.value === undefined) return;
+      shape.members.set(String(toValue(member.key)), shapeOf(member.value as Element, ancestors));
+    });
+  } else if (isArrayElement(element)) {
+    element.content.forEach((item) => shape.items.push(shapeOf(item as Element, ancestors)));
+  }
+  ancestors.pop();
+  return shape;
+};
+
+/**
  * @public
  */
 export interface ReferenceTracker {
+  /** Records the shape of a schema at the moment it is extracted. */
+  stored(element: Element): void;
   /** Records that an extracted schema was dropped in favour of an identical, retained one. */
   replaced(element: Element, retained: Element): void;
   /** Rewrites the tracked references whose target moved. */
@@ -126,6 +153,7 @@ export const trackReferences = (
 ): ReferenceTracker => {
   const tracked: TrackedReference[] = [];
   const counterparts = new Map<Element, Element>();
+  const shapes = new Map<Element, Shape>();
   const seen = new Set<Element>();
 
   const track = (holder: ObjectElement, field: string, value: Element | undefined) => {
@@ -167,25 +195,30 @@ export const trackReferences = (
   collect(root);
 
   return {
+    stored(element) {
+      shapes.set(element, shapeOf(element));
+    },
     replaced(element, retained) {
-      // identical schemas have the same shape, so their elements correspond one to one
-      const pair = (dropped: Element, kept: Element) => {
+      // A schema matches the signature taken when the retained one was extracted, so it has the
+      // shape the retained one had then, which is not the shape it has now: parts of it may have
+      // been extracted since. Its elements correspond one to one to those of that shape.
+      const pair = (dropped: Element, kept: Shape) => {
         if (counterparts.has(dropped)) return;
-        counterparts.set(dropped, kept);
-        if (isObjectElement(dropped) && isObjectElement(kept)) {
+        counterparts.set(dropped, kept.element);
+        if (isObjectElement(dropped)) {
           dropped.content.forEach((member) => {
             if (!isMemberElement(member) || member.value === undefined) return;
-            const other = kept.get(toValue(member.key) as string);
+            const other = kept.members.get(String(toValue(member.key)));
             if (other !== undefined) pair(member.value as Element, other);
           });
-        } else if (isArrayElement(dropped) && isArrayElement(kept)) {
+        } else if (isArrayElement(dropped)) {
           dropped.content.forEach((item, i) => {
-            const other = kept.get(i);
+            const other = kept.items[i];
             if (other !== undefined) pair(item as Element, other);
           });
         }
       };
-      pair(element, retained);
+      pair(element, shapes.get(retained) ?? shapeOf(retained));
     },
     rewrite() {
       if (tracked.length === 0) return;

@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assert } from 'chai';
-import { toValue, some, isRefElement, RefElement } from '@swagger-api/apidom-core';
+import { toValue, some, isRefElement, RefElement, ObjectElement } from '@swagger-api/apidom-core';
 import { evaluate } from '@swagger-api/apidom-json-pointer/modern';
 import { refractorPluginFlattenSchemas, isSchemaElement } from '@swagger-api/apidom-ns-openapi-3-2';
 
@@ -617,6 +617,34 @@ describe('flatten', function () {
               });
             },
           );
+        });
+      });
+
+      context('given dereferenced ApiDOM with a cycle next to an external reference', function () {
+        specify('should end the cycle in a reference', async function () {
+          const entry = fixture('cyclic-sibling');
+          const parseResult = await parse(entry);
+          const schema = evaluate(
+            parseResult.api!,
+            '/paths/~1a/get/responses/200/content/application~1json/schema',
+          ) as ObjectElement;
+          // what dereferencing a circular reference with circular: 'ignore' leaves
+          const tree = schema.get('properties').get('tree') as ObjectElement;
+          tree.get('properties').set('child', tree);
+
+          const flattened = await flattenApiDOM(parseResult, { resolve: { baseURI: entry } });
+
+          // serializable: no cyclic structure left
+          assert.deepEqual(JSON.parse(JSON.stringify(toValue(flattened.api))).components.schemas, {
+            inline_response_200: {
+              type: 'object',
+              properties: { tree: ref('inline_response_200_tree_child') },
+            },
+            inline_response_200_tree_child: {
+              type: 'object',
+              properties: { child: ref('inline_response_200_tree_child') },
+            },
+          });
         });
       });
 

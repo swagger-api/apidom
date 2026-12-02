@@ -450,6 +450,54 @@ describe('refractor', function () {
         });
       });
 
+      specify('should leave extensions of responses alone', async function () {
+        const value = toValue(
+          await flatten(`
+            openapi: 3.2.0
+            paths:
+              /pets:
+                get:
+                  responses:
+                    x-template:
+                      content:
+                        application/json:
+                          schema:
+                            type: object
+                            properties:
+                              id:
+                                type: integer
+                    '200':
+                      description: pets
+                      content:
+                        application/json:
+                          schema:
+                            type: object
+                            properties:
+                              name:
+                                type: string
+          `),
+        );
+
+        expect(value.paths['/pets'].get.responses).to.deep.equal({
+          'x-template': {
+            content: {
+              'application/json': {
+                schema: { type: 'object', properties: { id: { type: 'integer' } } },
+              },
+            },
+          },
+          '200': {
+            description: 'pets',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/inline_response_200' },
+              },
+            },
+          },
+        });
+        expect(Object.keys(value.components.schemas)).to.deep.equal(['inline_response_200']);
+      });
+
       context('given identical inline schemas', function () {
         const yaml = `
           openapi: 3.2.0

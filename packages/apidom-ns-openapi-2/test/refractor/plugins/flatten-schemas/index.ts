@@ -259,6 +259,37 @@ describe('refractor', function () {
         });
       });
 
+      specify('should leave extensions of responses alone', async function () {
+        const value = toValue(
+          await flatten(`
+            swagger: '2.0'
+            paths:
+              /pets:
+                get:
+                  responses:
+                    x-template:
+                      schema:
+                        type: object
+                        properties:
+                          id:
+                            type: integer
+                    '200':
+                      description: pets
+                      schema:
+                        type: object
+                        properties:
+                          name:
+                            type: string
+          `),
+        );
+
+        expect(value.paths['/pets'].get.responses).to.deep.equal({
+          'x-template': { schema: { type: 'object', properties: { id: { type: 'integer' } } } },
+          '200': { description: 'pets', schema: { $ref: '#/definitions/inline_response_200' } },
+        });
+        expect(Object.keys(value.definitions)).to.deep.equal(['inline_response_200']);
+      });
+
       context('given identical inline schemas', function () {
         const yaml = `
           swagger: '2.0'

@@ -425,7 +425,7 @@ const flattenSchemas = (
   const flattenResponses = (pathname: string, responses: Element | undefined) => {
     if (!isObjectElement(responses)) return;
     entries(responses).forEach(([responseCode, response]) => {
-      if (!isSchemaObject(response)) return;
+      if (responseCode.startsWith('x-') || !isSchemaObject(response)) return;
       // swagger-parser prefixes the key of a response once one of its media types is a map,
       // which also names the media types after it
       let key = responseCode;

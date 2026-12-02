@@ -15,6 +15,7 @@ depends-on: [apidom-core]
 
 - It runs once, when the root element (`SwaggerElement`, `OpenApi3_xElement`) is left. Refracting a fragment changes nothing.
 - What is extracted, and the names (`title`, else `inline_response_<code>`, `<path>_body`, `<parameter name>`, `<Parent>_<property>`, `<Model>_inner`, with `_<n>` added on collision), follow swagger-parser: the v3 module for OAS 3.x, the 1.x module for OAS 2.0. Operations are read in swagger-core's order. That order decides the collision suffixes. Only the operations under `paths` and the component schemas / definitions are walked.
+- Extensions (`x-*`) of a Responses Object are not responses and stay untouched, as in swagger-parser, which keeps them out of the response map.
 - Existing references are never resolved or followed. Structurally identical extracted schemas (same `toValue`) share one definition unless `skipMatches` is set. As in swagger-parser, a schema's signature is taken when it is extracted.
 - Deduplication applies only where swagger-parser looks for a match: nested properties, array items with properties, map values, and response schemas. It never applies to the following, so `skipMatches` makes no difference there:
   - request body schemas and parameter schemas themselves (not the items of an array);

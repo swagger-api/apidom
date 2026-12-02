@@ -331,6 +331,51 @@ describe('refractor', function () {
         expect(Object.keys(value.definitions)).to.deep.equal(['inline_response_200']);
       });
 
+      specify(
+        'should flatten the properties of the members of a composed property',
+        async function () {
+          const value = toValue(
+            await flatten(`
+            swagger: '2.0'
+            paths: {}
+            definitions:
+              Pet:
+                type: object
+                properties:
+                  thing:
+                    allOf:
+                      - type: object
+                        properties:
+                          inner:
+                            type: object
+                            properties:
+                              x:
+                                type: string
+          `),
+          );
+
+          expect(value.definitions).to.deep.equal({
+            Pet: { type: 'object', properties: { thing: { $ref: '#/definitions/Pet_thing' } } },
+            Pet_thing: {
+              allOf: [
+                {
+                  type: 'object',
+                  properties: { inner: { $ref: '#/definitions/Pet_thing_inner' } },
+                },
+              ],
+            },
+            Pet_thing_inner: { type: 'object', properties: { x: { type: 'string' } } },
+          });
+          expect(
+            toValue(
+              SwaggerElement.refract(value, {
+                plugins: [refractorPluginFlattenSchemas()],
+              }),
+            ),
+          ).to.deep.equal(value);
+        },
+      );
+
       context('given identical inline schemas', function () {
         const yaml = `
           swagger: '2.0'

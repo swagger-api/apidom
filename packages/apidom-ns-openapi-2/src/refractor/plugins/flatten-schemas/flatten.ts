@@ -220,6 +220,16 @@ const flattenSchemas = (
         property.set('additionalProperties', extract(modelFromProperty(inner, name), name));
       } else if (isComposedProperty(property)) {
         const name = resolveModelName(property, `${path}_${key}`);
+        // the members stay inline; swagger-parser leaves their properties for a second run, which
+        // would make the plugin not idempotent
+        const allOf = get(property, 'allOf');
+        if (isArrayElement(allOf)) {
+          allOf.content.forEach((member) => {
+            if (isSchemaObject(member as Element)) {
+              flattenProperties(getObject(member as Element, 'properties'), name);
+            }
+          });
+        }
         updates.push([key, extract(property, name)]);
       }
     });

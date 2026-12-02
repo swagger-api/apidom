@@ -480,7 +480,10 @@ const flattenSchemas = (
   };
 
   const flattenDefinitions = () => {
-    entries(schemas).forEach(([modelName, model]) => {
+    const processed = new Set<string>();
+
+    const flattenDefinition = ([modelName, model]: [string, Element | undefined]) => {
+      processed.add(modelName);
       if (!isSchemaObject(model)) return;
 
       if (hasPropertiesField(model)) {
@@ -504,7 +507,15 @@ const flattenSchemas = (
       } else if (isComposed(model)) {
         flattenComposedSchema(model, modelName);
       }
-    });
+    };
+
+    // swagger-parser leaves what the definitions extract on the way for a second run, which would
+    // make the plugin not idempotent; every definition is flattened, once, in this run
+    for (;;) {
+      const pending = entries(schemas).filter(([modelName]) => !processed.has(modelName));
+      if (pending.length === 0) return;
+      pending.forEach(flattenDefinition);
+    }
   };
 
   flattenPaths();

@@ -5,6 +5,8 @@ import {
   isReferenceElement,
   isPathItemElement,
   isJSONReferenceElement,
+  isSchemaElement,
+  JSONReferenceElement,
   refractorPluginFlattenSchemas,
   createToolbox,
   keyMap,
@@ -30,6 +32,12 @@ const toolkit: FlattenToolkit = {
     isReferenceElement(element) ||
     isJSONReferenceElement(element) ||
     (isPathItemElement(element) && (element as ObjectElement).hasKey('$ref')),
+  isSchema: (element: Element) => isSchemaElement(element),
+  createSchemaReference: (uri: string) => {
+    const referenceElement = new JSONReferenceElement({ $ref: uri });
+    referenceElement.setMetaProperty('referenced-element', 'schema');
+    return referenceElement as unknown as ObjectElement;
+  },
   plugin: refractorPluginFlattenSchemas,
   createToolbox,
   keyMap,

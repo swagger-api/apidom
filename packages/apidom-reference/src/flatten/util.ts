@@ -48,6 +48,10 @@ export interface FlattenToolkit {
    */
   resolveIdentifier?(element: Element, baseURI: string): string | undefined;
   createToolbox(): unknown;
+  /** Whether an element is a Schema, where every reference is a reference to a schema. */
+  isSchema(element: Element): boolean;
+  /** A reference to a schema, in the form the version's dereference strategy follows. */
+  createSchemaReference(uri: string): ObjectElement;
   readonly keyMap: Record<string, string[]>;
   getNodeType(element: Element): string | undefined;
 }
@@ -189,6 +193,7 @@ const collectExternalReferences = (
           toValue(element.meta.get('referenced-element')),
           uri,
           toValue(element),
+          toValue(element.meta.get('ancestorsSchemaIdentifiers')),
         ]);
         if (!groups.has(groupKey)) groups.set(groupKey, []);
         groups.get(groupKey)!.push({ holder, key, element, uri });
@@ -220,18 +225,35 @@ const withFragment = (uri: string, $ref: string) => {
   return `${url.stripHash(uri)}${hashIndex === -1 ? '' : $ref.slice(hashIndex)}`;
 };
 
+interface Marker extends Occurrence {
+  /**
+   * The URI of the resource a reference without fragment identifies. A document, or a schema
+   * with an `$id`, which is not told apart by the URI of the document it is in.
+   */
+  readonly identity?: string;
+  /** Whether the marker is inside a Schema, which makes it a reference to a schema. */
+  readonly insideSchema: boolean;
+}
+
+const hasFragment = ($ref: string) => {
+  const hashIndex = $ref.indexOf('#');
+  return hashIndex !== -1 && $ref.slice(hashIndex) !== '#';
+};
+
 /**
- * What ends cycles with `dereference.circular: 'replace'`: RefElements with meta `uri` (the
- * document of the target) and `$ref` (the reference as written), and the elements that were
- * transcluded, found by the URI of the reference they replaced: `ref-origin` / `ref-fields`
- * metadata, on top of the ones already known.
+ * With `dereference.circular: 'replace'`, a cycle ends in a RefElement, with meta `uri` (the
+ * document of the target) and `$ref` (the reference as written).
  */
-const scanCycles = (roots: Element[], known: Map<string, Element>) => {
-  const targets = new Map(known);
-  const markers: Occurrence[] = [];
+const scanMarkers = (roots: Element[], toolkit: Pick<FlattenToolkit, 'isSchema'>): Marker[] => {
+  const markers: Marker[] = [];
   const seen = new Set<Element>();
 
-  const visit = (element: Element, holder: Element | undefined, key: string | number) => {
+  const visit = (
+    element: Element,
+    holder: Element | undefined,
+    key: string | number,
+    insideSchema: boolean,
+  ) => {
     if (seen.has(element)) return;
     seen.add(element);
 
@@ -244,90 +266,127 @@ const scanCycles = (roots: Element[], known: Map<string, Element>) => {
           key,
           element: element as unknown as ObjectElement,
           uri: withFragment(uri, $ref),
+          identity: hasFragment($ref)
+            ? undefined
+            : url.resolve(uri, url.sanitize(url.stripHash($ref))),
+          insideSchema,
         });
       }
       return;
     }
 
-    const origin = toValue(element.meta.get('ref-origin'));
-    const fields = toValue(element.meta.get('ref-fields'));
-    if (typeof origin === 'string' && typeof fields?.$ref === 'string') {
-      const uri = withFragment(origin, fields.$ref);
-      if (!targets.has(uri)) targets.set(uri, element);
-    }
-
-    forEachChild(element, (child, childKey) => visit(child, element, childKey));
+    const inside = insideSchema || toolkit.isSchema(element);
+    forEachChild(element, (child, childKey) => visit(child, element, childKey, inside));
   };
-  roots.forEach((root) => visit(root, undefined, ''));
+  roots.forEach((root) => visit(root, undefined, '', false));
 
-  return { targets, markers };
+  return markers;
 };
 
 /**
- * With `dereference.circular: 'replace'`, a cycle ends in a RefElement. The element transcluded
- * for its target is put back in its place, so the plugin sees the cycle as with `'ignore'` and
- * turns it into a `$ref` to the extracted schema. A RefElement without a known target is left as
- * it is.
+ * The schemas with an `$id` in the trees, by the URI the `$id` resolves to.
  */
-const restoreCycles = (roots: Element[], transcluded: Map<string, Element>) => {
-  const { targets, markers } = scanCycles(roots, transcluded);
+const collectIdentities = (
+  trees: Element[],
+  resolveIdentifier: FlattenToolkit['resolveIdentifier'],
+): Map<string, Element> => {
+  const identities = new Map<string, Element>();
+  if (resolveIdentifier === undefined) return identities;
+  const seen = new Set<Element>();
 
-  markers.forEach((marker) => {
-    const target = targets.get(marker.uri);
-    if (target !== undefined) replace(marker, target);
-  });
+  const visit = (element: Element, base: string | undefined) => {
+    if (seen.has(element)) return;
+    seen.add(element);
+
+    const origin = toValue(element.meta.get('ref-origin'));
+    const documentURI = typeof origin === 'string' ? origin : base;
+    if (documentURI !== undefined) {
+      const identifier = resolveIdentifier(element, documentURI);
+      if (identifier !== undefined && !identities.has(url.stripHash(identifier))) {
+        identities.set(url.stripHash(identifier), element);
+      }
+    }
+    forEachChild(element, (child) => visit(child, documentURI));
+  };
+  trees.forEach((tree) => visit(tree, undefined));
+
+  return identities;
 };
 
+interface DereferencedGroup {
+  readonly tree: Element;
+  /** The reference that was dereferenced. */
+  readonly template: ObjectElement;
+}
+
 /**
- * The target of a cycle is not always among the transcluded elements: with a chain of references
- * (`A` is a `$ref` to `B`, and `B` has a cycle to itself) only the first one leaves its
- * identity in the metadata. Such a target is dereferenced on its own, as a reference of the same
- * kind as the one whose dereferencing ended in the cycle.
+ * Puts the element a cycle ends at back in place of its RefElement, so the plugin sees the cycle
+ * as with `'ignore'` and turns it into a `$ref` to the extracted schema.
+ *
+ * The element is the target dereferenced on its own, found by the URI of the reference, or by
+ * the `$id` of the schema for a reference without fragment. What a reference carries besides
+ * `$ref` (siblings) must not end up in the cycle, so only a reference without any is used as
+ * it is. Any other target, and the end of a chain of references, whose identity the dereference
+ * strategies don't leave in the metadata, is dereferenced as a reference of its own: a
+ * reference to a schema when the cycle is in a schema, otherwise of the kind that led to it.
+ * A RefElement whose target can't be found is left as it is.
  */
-const dereferenceChainedCycles = async (
-  trees: Array<{ tree: Element; template: ObjectElement }>,
-  known: Map<string, Element>,
+const restoreCycles = async (
+  api: Element,
+  canonical: Map<string, Element>,
+  groups: DereferencedGroup[],
+  toolkit: FlattenToolkit,
   dereferenceTarget: (reference: ObjectElement) => Promise<Element>,
-): Promise<Element[]> => {
+) => {
   const templates = new Map<string, ObjectElement>();
   const note = (tree: Element, template: ObjectElement) =>
-    scanCycles([tree], new Map()).markers.forEach(({ uri }) => {
+    scanMarkers([tree], toolkit).forEach(({ uri }) => {
       if (!templates.has(uri)) templates.set(uri, template);
     });
-  trees.forEach(({ tree, template }) => note(tree, template));
+  groups.forEach(({ tree, template }) => note(tree, template));
 
-  const { targets } = scanCycles(
-    trees.map(({ tree }) => tree),
-    known,
-  );
   const added: Element[] = [];
-  const pending = [...templates.keys()];
+  const attempted = new Set<string>();
 
-  while (pending.length > 0) {
-    const uri = pending.shift()!;
-    if (!targets.has(uri)) {
-      const template = templates.get(uri)!;
-      const reference = cloneDeep(template);
-      reference.keys().forEach((key) => reference.remove(key as string));
-      reference.set('$ref', uri);
+  for (;;) {
+    const identities = collectIdentities([...canonical.values()], toolkit.resolveIdentifier);
+    const markers = scanMarkers([api, ...added], toolkit);
+    const targetOf = (marker: Marker) =>
+      (marker.identity === undefined ? undefined : identities.get(marker.identity)) ??
+      canonical.get(marker.uri);
+    const missing = markers.find(
+      (marker) =>
+        targetOf(marker) === undefined &&
+        !attempted.has(marker.uri) &&
+        templates.has(marker.uri) &&
+        (marker.identity === undefined || marker.identity === url.stripHash(marker.uri)),
+    );
 
-      // eslint-disable-next-line no-await-in-loop
-      const element = await dereferenceTarget(reference);
-      added.push(element);
-      targets.set(uri, element);
-      scanCycles([element], new Map()).targets.forEach((target, targetURI) => {
-        if (!targets.has(targetURI)) targets.set(targetURI, target);
+    if (missing === undefined) {
+      markers.forEach((marker) => {
+        const target = targetOf(marker);
+        if (target !== undefined) replace(marker, target);
       });
-
-      const before = new Set(templates.keys());
-      note(element, template);
-      templates.forEach((_, key) => {
-        if (!before.has(key)) pending.push(key);
-      });
+      return;
     }
-  }
 
-  return added;
+    attempted.add(missing.uri);
+    const template = templates.get(missing.uri)!;
+    let reference: ObjectElement;
+    if (missing.insideSchema) {
+      reference = toolkit.createSchemaReference(missing.uri);
+    } else {
+      reference = cloneDeep(template);
+      reference.keys().forEach((key) => reference.remove(key as string));
+      reference.set('$ref', missing.uri);
+    }
+
+    // eslint-disable-next-line no-await-in-loop
+    const element = await dereferenceTarget(reference);
+    added.push(element);
+    canonical.set(missing.uri, element);
+    note(element, template);
+  }
 };
 
 const ROOT_NAME = '__apidom-flatten-root__';
@@ -340,35 +399,38 @@ const hasCustomCircularReplacer = (options: ReferenceOptions, strategyName: stri
 };
 
 /**
- * References of the element that point into the entry document are made absolute: the element
- * is dereferenced as the root of a ReferenceSet of its own, and a relative reference would
- * resolve against that root.
+ * References of the element, and of what it carries, are made absolute when they would resolve to
+ * another document against the root of the ReferenceSet they are dereferenced in than against the
+ * entry document: those into the entry document, and those with a query only.
  */
-const absolutizeEntryReferences = (
+const absolutizeReferences = (
   element: ObjectElement,
   entryURI: string,
+  rootURI: string,
   toolkit: FlattenToolkit,
   embedded: Set<string>,
 ) => {
   const seen = new Set<Element>();
 
-  const visit = (child: Element, isRoot: boolean) => {
+  const visit = (child: Element) => {
     if (seen.has(child)) return;
     seen.add(child);
 
-    if (!isRoot && isObjectElement(child) && toolkit.isReference(child)) {
+    if (isObjectElement(child) && toolkit.isReference(child)) {
       const uri = resolveURI(child, entryURI, toolkit.resolveReference);
+      const rootRelativeURI = resolveURI(child, rootURI, toolkit.resolveReference);
       if (
         uri !== undefined &&
-        url.stripHash(uri) === url.stripHash(entryURI) &&
+        rootRelativeURI !== undefined &&
+        url.stripHash(uri) !== url.stripHash(rootRelativeURI) &&
         !embedded.has(url.stripHash(uri))
       ) {
         child.set('$ref', uri);
       }
     }
-    forEachChild(child, (grandchild) => visit(grandchild, false));
+    forEachChild(child, visit);
   };
-  visit(element, true);
+  visit(element);
 };
 
 /**
@@ -387,9 +449,11 @@ const dereferenceReference = async (
 ): Promise<Element> => {
   const rootURI = url.resolve(entryURI, ROOT_NAME);
   const reference = cloneDeep(element);
-  absolutizeEntryReferences(reference, entryURI, toolkit, embedded);
+  absolutizeReferences(reference, entryURI, rootURI, toolkit, embedded);
   const root = new ParseResultElement([reference]);
   reference.classes.push('result');
+  // the reference is replaced by what it points to, which is not marked as the result
+  Object.defineProperty(root, 'result', { configurable: true, get: () => root.get(0) });
 
   // the entry is changed by dereferencing, so it is cloned when first needed
   let entryClone: ParseResultElement | undefined;
@@ -449,23 +513,26 @@ export const flattenDocument = async (
 
   const restoresCycles =
     options.dereference.circular === 'replace' && !hasCustomCircularReplacer(options, toolkit.name);
-  const transcluded = new Map<string, Element>();
-  const dereferencedGroups: Array<{ tree: Element; template: ObjectElement }> = [];
+  // what the references without anything besides $ref were dereferenced to, by their URI
+  const canonical = new Map<string, Element>();
+  const dereferencedGroups: DereferencedGroup[] = [];
 
   // one target at a time keeps the order of the files read deterministic
   for (const occurrences of groups.values()) {
+    const [{ element, uri }] = occurrences;
     // eslint-disable-next-line no-await-in-loop
-    const dereferenced = await dereferenceOne(occurrences[0].element);
-    if (!transcluded.has(occurrences[0].uri)) transcluded.set(occurrences[0].uri, dereferenced);
-    dereferencedGroups.push({ tree: dereferenced, template: occurrences[0].element });
+    const dereferenced = await dereferenceOne(element);
+    if (element.keys().every((key) => key === '$ref') && !canonical.has(uri)) {
+      canonical.set(uri, dereferenced);
+    }
+    dereferencedGroups.push({ tree: dereferenced, template: element });
     occurrences.forEach((occurrence, index) => {
       replace(occurrence, index === 0 ? dereferenced : cloneDeep(dereferenced));
     });
   }
 
   if (restoresCycles) {
-    const chained = await dereferenceChainedCycles(dereferencedGroups, transcluded, dereferenceOne);
-    restoreCycles([api, ...chained], transcluded);
+    await restoreCycles(api, canonical, dereferencedGroups, toolkit, dereferenceOne);
   }
 
   dispatchRefractorPlugins(api, [toolkit.plugin(options.flatten?.strategyOpts ?? {})], {

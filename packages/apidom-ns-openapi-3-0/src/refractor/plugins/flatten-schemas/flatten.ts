@@ -223,7 +223,8 @@ const flattenSchemas = (
 
   /** The inline schema is dropped in favour of an identical, already extracted one. */
   const replacedBy = (schema: Schema, name: string) => {
-    tracker.replaced(schema, [...COMPONENTS_SCHEMAS, name]);
+    const retained = getObject(schemas, name);
+    if (retained !== undefined) tracker.replaced(schema, retained);
   };
 
   const visiting = new Set<Schema>();

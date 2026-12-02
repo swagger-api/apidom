@@ -585,6 +585,72 @@ describe('refractor', function () {
         ).to.deep.equal(value);
       });
 
+      specify(
+        'should follow a reference into a dropped schema to the retained one',
+        async function () {
+          const value = toValue(
+            await flatten(`
+            openapi: 3.0.4
+            paths:
+              /a:
+                get:
+                  responses:
+                    '200':
+                      description: a
+                      content:
+                        application/json:
+                          schema:
+                            type: object
+                            properties:
+                              owner:
+                                type: object
+                                properties:
+                                  name:
+                                    type: string
+              /b:
+                get:
+                  responses:
+                    '200':
+                      description: b
+                      content:
+                        application/json:
+                          schema:
+                            type: object
+                            properties:
+                              owner:
+                                type: object
+                                properties:
+                                  name:
+                                    type: string
+              /c:
+                get:
+                  parameters:
+                    - name: q
+                      in: query
+                      schema:
+                        $ref: '#/paths/~1b/get/responses/200/content/application~1json/schema/properties/owner/properties/name'
+                  responses:
+                    '200':
+                      description: c
+          `),
+          );
+
+          expect(value.paths['/c'].get.parameters[0].schema).to.deep.equal({
+            $ref: '#/components/schemas/inline_response_200_owner/properties/name',
+          });
+          expect(value.components.schemas).to.deep.equal({
+            inline_response_200: {
+              type: 'object',
+              properties: { owner: { $ref: '#/components/schemas/inline_response_200_owner' } },
+            },
+            inline_response_200_owner: {
+              type: 'object',
+              properties: { name: { type: 'string' } },
+            },
+          });
+        },
+      );
+
       context('given identical inline schemas', function () {
         const yaml = `
           openapi: 3.0.4

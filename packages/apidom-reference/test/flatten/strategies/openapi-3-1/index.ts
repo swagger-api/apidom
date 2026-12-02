@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assert } from 'chai';
@@ -14,6 +15,7 @@ import {
   ReferenceSet,
   Resolver,
   File,
+  url,
 } from '../../../../src/index.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -33,6 +35,27 @@ const expectedSchemas = {
   pets_body: { type: 'object', properties: { id: { type: 'integer' }, tag: ref('pets_tag') } },
   Local_nested: { type: 'object', properties: { a: { type: 'string' } } },
 };
+
+// resolvers share a name when they are of the same kind, which is what the tests rely on
+class FunctionResolver extends Resolver {
+  readonly accepts: (file: File) => boolean;
+
+  readonly reader: (file: File) => Promise<Buffer>;
+
+  constructor(accepts: (file: File) => boolean, reader: (file: File) => Promise<Buffer>) {
+    super({ name: 'same' });
+    this.accepts = accepts;
+    this.reader = reader;
+  }
+
+  canRead(file: File) {
+    return this.accepts(file);
+  }
+
+  read(file: File) {
+    return this.reader(file);
+  }
+}
 
 describe('flatten', function () {
   context('strategies', function () {
@@ -390,26 +413,14 @@ describe('flatten', function () {
               '          type: string',
             ].join('\n'),
           };
-          class MemoryResolver extends Resolver {
-            readonly files: Record<string, string>;
-
-            readonly requested: string[] = [];
-
-            constructor(memory: Record<string, string>) {
-              super({ name: 'memory' });
-              this.files = memory;
-            }
-
-            canRead(file: File) {
-              return file.uri in this.files;
-            }
-
-            async read(file: File) {
-              this.requested.push(file.uri);
-              return Buffer.from(this.files[file.uri]);
-            }
-          }
-          const resolver = new MemoryResolver(files);
+          const requested: string[] = [];
+          const resolver = new FunctionResolver(
+            (file) => file.uri in files,
+            async (file) => {
+              requested.push(file.uri);
+              return Buffer.from(files[file.uri]);
+            },
+          );
 
           // in browsers, the URI of a query is not taken for a file system path
           const globals = globalThis as any;
@@ -426,7 +437,7 @@ describe('flatten', function () {
             globals.location = locationBefore;
           }
 
-          assert.deepEqual(resolver.requested, [
+          assert.deepEqual(requested, [
             'https://example.com/api?rev=1.yaml',
             'https://example.com/api?rev=2.yaml',
           ]);
@@ -459,6 +470,128 @@ describe('flatten', function () {
             },
           );
         });
+      });
+
+      context('given references to the entry document written with its URI', function () {
+        specify(
+          'should write them with a fragment only, which the plugin follows',
+          async function () {
+            const parseResult = await flatten(fixture('uri-references'));
+
+            assert.deepEqual(toValue(parseResult.api).components.schemas, {
+              Cat: { type: 'string' },
+              Pet: {
+                type: 'object',
+                properties: {
+                  idref: { $ref: '#/components/schemas/inline_response_200/properties/id' },
+                  other: { type: 'string' },
+                },
+                discriminator: {
+                  propertyName: 'kind',
+                  mapping: { cat: '#/components/schemas/Cat' },
+                },
+              },
+              inline_response_200: { type: 'object', properties: { id: { type: 'integer' } } },
+            });
+          },
+        );
+      });
+
+      context('given a discriminator mapping in an external schema', function () {
+        const ext = path.join(__dirname, 'fixtures', 'discriminator-mapping', 'ext.yaml');
+        const entrySiblings = true;
+
+        [{}, { resolve: { internal: false } }].forEach((options) => {
+          specify(
+            `should make it a reference to the external document (${JSON.stringify(options)})`,
+            async function () {
+              const parseResult = await flatten(fixture('discriminator-mapping'), options);
+
+              // the mapping of what the reference carries itself is relative to the entry
+              assert.deepEqual(toValue(parseResult.api).components.schemas, {
+                Cat: { type: 'string', enum: ['entry-cat'] },
+                inline_response_200: {
+                  oneOf: [{ type: 'object', properties: { meow: { type: 'boolean' } } }],
+                  discriminator: {
+                    propertyName: 'kind',
+                    mapping: {
+                      cat: `${ext}#/components/schemas/Cat`,
+                      dog: `${ext}#/components/schemas/Dog`,
+                      fish: path.join(__dirname, 'fixtures', 'discriminator-mapping', 'fish.yaml'),
+                    },
+                  },
+                },
+                ...(entrySiblings
+                  ? {
+                      inline_response_200_1: {
+                        oneOf: [{ type: 'object', properties: { meow: { type: 'boolean' } } }],
+                        discriminator: {
+                          propertyName: 'kind',
+                          mapping: { entry: '#/components/schemas/Cat' },
+                        },
+                      },
+                    }
+                  : {}),
+              });
+            },
+          );
+        });
+      });
+
+      context('given an external schema with an $id that refers to itself', function () {
+        (['ignore', 'replace'] as const).forEach((circular) => {
+          specify(
+            `should end the cycle in a reference relative to it (${circular})`,
+            async function () {
+              const hash = await flatten(fixture('recursive-id-hash'), {
+                dereference: { circular },
+              });
+              const defs = await flatten(fixture('resource-defs'), { dereference: { circular } });
+
+              assert.isFalse(some(isRefElement, hash));
+              assert.isFalse(some(isRefElement, defs));
+              // serializable, and the references resolve inside the resource of the $id
+              assert.deepEqual(JSON.parse(JSON.stringify(toValue(hash.api))).components.schemas, {
+                inline_response_200: {
+                  $id: 'https://example.com/node',
+                  type: 'object',
+                  properties: { child: { $ref: '#' } },
+                },
+              });
+              assert.deepEqual(JSON.parse(JSON.stringify(toValue(defs.api))).components.schemas, {
+                inline_response_200: {
+                  $id: 'https://example.com/res',
+                  type: 'object',
+                  properties: {
+                    root: { type: 'object', properties: { child: { $ref: '#/properties/root' } } },
+                  },
+                  $defs: {
+                    Node: { type: 'object', properties: { child: { $ref: '#/properties/root' } } },
+                  },
+                },
+              });
+            },
+          );
+        });
+      });
+
+      specify('should fall back to the next resolver of the same name', async function () {
+        const failing = new FunctionResolver(
+          () => true,
+          async () => {
+            throw new Error('nope');
+          },
+        );
+        const disk = new FunctionResolver(
+          () => true,
+          (file) => fs.readFile(url.toFileSystemPath(file.uri)),
+        );
+
+        const parseResult = await flatten(entryFilePath, {
+          resolve: { resolvers: [failing, disk] },
+        });
+
+        assert.deepEqual(toValue(parseResult.api), toValue((await flatten(entryFilePath)).api));
       });
 
       context('given circular external references', function () {

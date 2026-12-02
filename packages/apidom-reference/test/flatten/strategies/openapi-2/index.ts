@@ -197,6 +197,26 @@ describe('flatten', function () {
         });
       });
 
+      context('given references to the entry document written with its URI', function () {
+        specify(
+          'should write them with a fragment only, which the plugin follows',
+          async function () {
+            const parseResult = await flatten(fixture('uri-references'));
+
+            assert.deepEqual(toValue(parseResult.api).definitions, {
+              Pet: {
+                type: 'object',
+                properties: {
+                  idref: { $ref: '#/definitions/inline_response_200/properties/id' },
+                  other: { type: 'string' },
+                },
+              },
+              inline_response_200: { type: 'object', properties: { id: { type: 'integer' } } },
+            });
+          },
+        );
+      });
+
       context('given circular external references', function () {
         const circularEntry = path.join(__dirname, 'fixtures', 'circular', 'entry.yaml');
         const schemaOf = (response: any) => response.schema;

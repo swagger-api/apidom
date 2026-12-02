@@ -247,6 +247,72 @@ describe('flatten', function () {
         });
       });
 
+      context('given references to the entry document written with its URI', function () {
+        specify(
+          'should write them with a fragment only, which the plugin follows',
+          async function () {
+            const parseResult = await flatten(fixture('uri-references'));
+
+            assert.deepEqual(toValue(parseResult.api).components.schemas, {
+              Cat: { type: 'string' },
+              Pet: {
+                type: 'object',
+                properties: {
+                  idref: { $ref: '#/components/schemas/inline_response_200/properties/id' },
+                  other: { type: 'string' },
+                },
+                discriminator: {
+                  propertyName: 'kind',
+                  mapping: { cat: '#/components/schemas/Cat' },
+                },
+              },
+              inline_response_200: { type: 'object', properties: { id: { type: 'integer' } } },
+            });
+          },
+        );
+      });
+
+      context('given a discriminator mapping in an external schema', function () {
+        const ext = path.join(__dirname, 'fixtures', 'discriminator-mapping', 'ext.yaml');
+        const entrySiblings = false;
+
+        [{}, { resolve: { internal: false } }].forEach((options) => {
+          specify(
+            `should make it a reference to the external document (${JSON.stringify(options)})`,
+            async function () {
+              const parseResult = await flatten(fixture('discriminator-mapping'), options);
+
+              // the mapping of what the reference carries itself is relative to the entry
+              assert.deepEqual(toValue(parseResult.api).components.schemas, {
+                Cat: { type: 'string', enum: ['entry-cat'] },
+                inline_response_200: {
+                  oneOf: [{ type: 'object', properties: { meow: { type: 'boolean' } } }],
+                  discriminator: {
+                    propertyName: 'kind',
+                    mapping: {
+                      cat: `${ext}#/components/schemas/Cat`,
+                      dog: `${ext}#/components/schemas/Dog`,
+                      fish: path.join(__dirname, 'fixtures', 'discriminator-mapping', 'fish.yaml'),
+                    },
+                  },
+                },
+                ...(entrySiblings
+                  ? {
+                      inline_response_200_1: {
+                        oneOf: [{ type: 'object', properties: { meow: { type: 'boolean' } } }],
+                        discriminator: {
+                          propertyName: 'kind',
+                          mapping: { entry: '#/components/schemas/Cat' },
+                        },
+                      },
+                    }
+                  : {}),
+              });
+            },
+          );
+        });
+      });
+
       context('given circular external references', function () {
         const circularEntry = path.join(__dirname, 'fixtures', 'circular', 'entry.yaml');
         const schemaOf = (response: any) => response.content['application/json'].schema;

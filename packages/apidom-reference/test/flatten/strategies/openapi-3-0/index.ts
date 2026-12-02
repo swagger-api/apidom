@@ -313,6 +313,32 @@ describe('flatten', function () {
         });
       });
 
+      context('given a recursive external schema in a parameter of a Path Item', function () {
+        (['ignore', 'replace'] as const).forEach((circular) => {
+          specify(
+            `should end the cycle in a reference, though nothing else is extracted (${circular})`,
+            async function () {
+              const parseResult = await flatten(fixture('path-parameter'), {
+                dereference: { circular },
+              });
+              // serializable: no cyclic structure left
+              const api = JSON.parse(JSON.stringify(toValue(parseResult.api)));
+
+              assert.isFalse(some(isRefElement, parseResult));
+              assert.deepEqual(api.paths['/nodes'].parameters[0].schema, {
+                $ref: '#/components/schemas/inline_model',
+              });
+              assert.deepEqual(api.components.schemas, {
+                inline_model: {
+                  type: 'array',
+                  items: { $ref: '#/components/schemas/inline_model' },
+                },
+              });
+            },
+          );
+        });
+      });
+
       context('given circular external references', function () {
         const circularEntry = path.join(__dirname, 'fixtures', 'circular', 'entry.yaml');
         const schemaOf = (response: any) => response.content['application/json'].schema;

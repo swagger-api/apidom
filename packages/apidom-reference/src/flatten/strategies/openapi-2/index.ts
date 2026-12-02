@@ -24,6 +24,7 @@ export type {
 } from '../../../options/index.ts';
 
 const toolkit: FlattenToolkit = {
+  name: 'openapi-2',
   mediaType: mediaTypes.latest('json'),
   isReference: (element: Element) =>
     isReferenceElement(element) ||

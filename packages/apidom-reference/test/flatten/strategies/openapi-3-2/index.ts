@@ -150,6 +150,103 @@ describe('flatten', function () {
         });
       });
 
+      specify('should resolve a relative URI of the entry document', async function () {
+        const relative = `./${path.relative(process.cwd(), entryFilePath)}`;
+        const parseResult = await flatten(relative);
+
+        assert.deepEqual(toValue(parseResult.api), toValue((await flatten(entryFilePath)).api));
+      });
+
+      context(
+        'given a Path Item reference with a reference to the entry document inside',
+        function () {
+          specify(
+            'should resolve the inner reference against the entry document',
+            async function () {
+              const parseResult = await flatten(fixture('path-item'));
+
+              assert.deepEqual(toValue(parseResult.api).paths['/pets'], {
+                get: { responses: { '200': { description: 'ok' } } },
+                parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer' } }],
+              });
+            },
+          );
+        },
+      );
+
+      context('given a chain of references that ends in a cycle', function () {
+        specify('should flatten the chain (ignore)', async function () {
+          const parseResult = await flatten(fixture('chain'), {
+            dereference: { circular: 'ignore' },
+          });
+
+          assert.deepEqual(toValue(parseResult.api).components.schemas, {
+            inline_response_200: {
+              type: 'object',
+              properties: { child: ref('inline_response_200') },
+            },
+          });
+        });
+
+        specify('should end the cycle in a reference (replace)', async function () {
+          const parseResult = await flatten(fixture('chain'), {
+            dereference: { circular: 'replace' },
+          });
+
+          assert.isFalse(some(isRefElement, parseResult));
+          assert.deepEqual(toValue(parseResult.api).components.schemas, {
+            inline_response_200: {
+              type: 'object',
+              properties: { child: ref('inline_response_200_child_child') },
+            },
+            inline_response_200_child_child: {
+              type: 'object',
+              properties: { child: ref('inline_response_200_child_child') },
+            },
+          });
+        });
+      });
+
+      specify(
+        'should restore cycles when only another strategy has a custom circularReplacer',
+        async function () {
+          const parseResult = await flatten(
+            path.join(__dirname, 'fixtures', 'circular', 'entry.yaml'),
+            {
+              dereference: {
+                circular: 'replace',
+                strategyOpts: {
+                  'openapi-2': { circularReplacer: (refElement: RefElement) => refElement },
+                },
+              },
+            },
+          );
+
+          assert.isFalse(some(isRefElement, parseResult));
+        },
+      );
+
+      context('given references to resources embedded in the entry document', function () {
+        specify('should leave them alone', async function () {
+          const parseResult = await flatten(fixture('embedded'));
+
+          assert.deepEqual(toValue(parseResult.api).components.schemas, {
+            User: {
+              type: 'object',
+              properties: {
+                profile: { $ref: 'urn:uuid:ee564b8a-7a87-4125-8c96-e9f123d6766f' },
+                avatar: { $ref: 'urn:uuid:ee564b8a-7a87-4125-8c96-e9f123d6766f#avatar' },
+              },
+            },
+            UserProfile: {
+              $id: 'urn:uuid:ee564b8a-7a87-4125-8c96-e9f123d6766f',
+              type: 'object',
+              properties: { avatar: { $anchor: 'avatar', type: 'string' } },
+            },
+          });
+        });
+      });
+
       context('given circular external references', function () {
         const circularEntry = path.join(__dirname, 'fixtures', 'circular', 'entry.yaml');
         const schemaOf = (response: any) => response.content['application/json'].schema;

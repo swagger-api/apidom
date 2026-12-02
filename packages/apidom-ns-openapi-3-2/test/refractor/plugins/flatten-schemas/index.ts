@@ -547,6 +547,40 @@ describe('refractor', function () {
         expect(Object.keys(value.components.schemas)).to.deep.equal(['inline_response_200']);
       });
 
+      specify('should flatten what the definitions extract on the way', async function () {
+        const options = { flattenComposedSchemas: true };
+        const value = toValue(
+          await flatten(
+            `
+            openapi: 3.2.0
+            components:
+              schemas:
+                Root:
+                  allOf:
+                    - allOf:
+                        - type: object
+                          properties:
+                            id:
+                              type: string
+          `,
+            options,
+          ),
+        );
+
+        expect(value.components.schemas).to.deep.equal({
+          Root: { allOf: [{ $ref: '#/components/schemas/RootAllOf_1' }] },
+          RootAllOf_1: { allOf: [{ $ref: '#/components/schemas/RootAllOf_1AllOf_1' }] },
+          RootAllOf_1AllOf_1: { type: 'object', properties: { id: { type: 'string' } } },
+        });
+        expect(
+          toValue(
+            OpenApi3_2Element.refract(value, {
+              plugins: [refractorPluginFlattenSchemas(options)],
+            }),
+          ),
+        ).to.deep.equal(value);
+      });
+
       context('given identical inline schemas', function () {
         const yaml = `
           openapi: 3.2.0

@@ -45,6 +45,7 @@ depends-on: [apidom-core]
   - References into moved schemas are rewritten; swagger-parser leaves them broken.
   - A name is checked again when a schema is stored. swagger-parser chooses it before the schema's own properties are flattened, so a nested schema with the same `title` is overwritten by its parent, which then references itself. Here the parent gets the next free name (`Shared_1`).
   - The array of a map of arrays in a response keeps its `type: array` and constraints: only its `items` is replaced with the reference. swagger-parser replaces the map's `additionalProperties`, turning a map of arrays into a map of objects.
+  - Schemas extracted while the component schemas are being flattened are flattened in the same run (OAS 3.x: `RootAllOf_1AllOf_1` for a nested `allOf` with `flattenComposedSchemas`; OAS 2.0: `Pet_thing_inner` for an object in the member of a composed property, whose members stay inline). swagger-parser leaves them for a second run, which would make the plugin not idempotent.
   - Properties of the items of an array component schema are flattened in the same run (`Pets_inner_owner`). swagger-parser extracts the items (`Pets_inner`) but leaves their properties inline until a second run, which would make the plugin not idempotent.
 - `camelCaseFlattenNaming` is not offered.
 

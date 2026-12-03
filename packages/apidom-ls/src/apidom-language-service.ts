@@ -24,7 +24,6 @@ import { DefaultSymbolsService } from './services/symbols/symbols-service.ts';
 import { DefaultSemanticTokensService } from './services/semantic-tokens/semantic-tokens-service.ts';
 import { DefaultHoverService } from './services/hover/hover-service.ts';
 import { DefaultDerefService } from './services/deref/deref-service.ts';
-import { DefaultFlattenService } from './services/flatten/flatten-service.ts';
 import { DefaultDefinitionService } from './services/definition/definition-service.ts';
 import { getDocumentCache } from './document-cache.ts';
 import { parse } from './parser-factory.ts';
@@ -46,7 +45,6 @@ export default function getLanguageService(context: LanguageServiceContext): Lan
   const semanticTokensService = new DefaultSemanticTokensService();
   const hoverService = new DefaultHoverService();
   const derefService = new DefaultDerefService();
-  const flattenService = new DefaultFlattenService();
   const definitionService = new DefaultDefinitionService();
   const linksService = new DefaultLinksService();
 
@@ -57,7 +55,6 @@ export default function getLanguageService(context: LanguageServiceContext): Lan
     semanticTokensService.configure(languageSettings);
     hoverService.configure(languageSettings);
     derefService.configure(languageSettings);
-    flattenService.configure(languageSettings);
     definitionService.configure(languageSettings);
     linksService.configure(languageSettings);
   }
@@ -95,7 +92,6 @@ export default function getLanguageService(context: LanguageServiceContext): Lan
     validationContext: context.validationContext,
     completionContext: context.completionContext,
     derefContext: context.derefContext,
-    flattenContext: context.flattenContext,
     symbolsContext: context.symbolsContext,
     colorsContext: context.colorsContext,
     linksContext: context.linksContext,
@@ -113,7 +109,6 @@ export default function getLanguageService(context: LanguageServiceContext): Lan
     doHover: hoverService.computeHover.bind(hoverService),
     doCodeActions: validationService.doCodeActions.bind(validationService),
     doDeref: derefService.doDeref.bind(derefService),
-    doFlatten: flattenService.doFlatten.bind(flattenService),
 
     doProvideDefinition: definitionService.doProvideDefinition.bind(definitionService),
     doProvideReferences: definitionService.doProvideReferences.bind(definitionService),

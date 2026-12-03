@@ -117,7 +117,13 @@ export class DefaultDerefService implements DerefService {
     if (targetMediaType !== undefined) {
       const converted = await convertApiDOM(result, {
         resolve: resolveOptions,
-        convert: { targetMediaType, httpAllowList: [/^https:\/\//] },
+        parse: { ...referenceOptions?.parse },
+        dereference: { ...referenceOptions?.dereference },
+        convert: {
+          targetMediaType,
+          // the converter replaces the URL allow list of the resolver, so configured one is passed on
+          httpAllowList: resolveOptions.resolverOpts.urlAllowList ?? [/^https:\/\//],
+        },
       });
 
       api = <ObjectElement>converted.api;

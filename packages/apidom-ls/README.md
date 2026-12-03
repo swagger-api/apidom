@@ -803,7 +803,8 @@ from sharing one definition, and `flattenComposedSchemas` also extracts inline `
 members (OpenAPI 3.x only). It combines with `convertJSONSchema`: the document is converted first.
 
 The `referenceOptions` of the language service settings (`resolve`, `parse`, `dereference`, `flatten`)
-apply to `doDeref`; a configured `resolve.resolverOpts` replaces the default `fileAllowList: ['*']`.
+apply to `doDeref`; a configured `resolve.resolverOpts` is used as a whole and replaces the default `{ fileAllowList: ['*'] }`,
+so set `fileAllowList` there to allow local files. `dereference` options, such as `circular`, also apply to `flatten`.
 
 ### JSON Pointer Position
 

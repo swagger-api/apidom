@@ -16,6 +16,10 @@ import {
   isOpenApi3_0Element,
   mediaTypes as openAPI3_0MediaTypes,
 } from '@swagger-api/apidom-ns-openapi-3-0';
+import {
+  isSwaggerElement,
+  mediaTypes as openAPI2MediaTypes,
+} from '@swagger-api/apidom-ns-openapi-2';
 
 import { DerefContext, Format, LanguageSettings } from '../../apidom-language-types.ts';
 import { parse } from '../../parser-factory.ts';
@@ -26,6 +30,21 @@ export interface DerefService {
 
   configure(settings?: LanguageSettings): void;
 }
+
+/**
+ * The media type `convertJSONSchema` converts a document to: its own OpenAPI 3.0.x or 2.0 version
+ * (JSON). Other documents are not converted.
+ */
+const conversionTarget = (api: Element): string | undefined => {
+  if (isOpenApi3_0Element(api)) {
+    const found = openAPI3_0MediaTypes.findBy(toValue(api.openapi), 'json');
+    return found === openAPI3_0MediaTypes.unknownMediaType
+      ? openAPI3_0MediaTypes.latest('json')
+      : found;
+  }
+  if (isSwaggerElement(api)) return openAPI2MediaTypes.findBy('2.0', 'json');
+  return undefined;
+};
 
 export class DefaultDerefService implements DerefService {
   private settings: LanguageSettings | undefined;
@@ -93,14 +112,9 @@ export class DefaultDerefService implements DerefService {
       },
     };
 
-    if (context?.convertJSONSchema && isOpenApi3_0Element(api)) {
-      const found = openAPI3_0MediaTypes.findBy(toValue(api.openapi), 'json');
+    const targetMediaType = context?.convertJSONSchema ? conversionTarget(api) : undefined;
 
-      const targetMediaType =
-        found === openAPI3_0MediaTypes.unknownMediaType
-          ? openAPI3_0MediaTypes.latest('json')
-          : found;
-
+    if (targetMediaType !== undefined) {
       const converted = await convertApiDOM(result, {
         resolve: resolveOptions,
         convert: { targetMediaType, httpAllowList: [/^https:\/\//] },

@@ -294,5 +294,75 @@ paths:
 
       assert.match(error!.message, /Error while dereferencing file/);
     });
+
+    describe('with resolverOpts that only restrict URLs', function () {
+      const urlOnly = getLanguageService({
+        ...context,
+        referenceOptions: { resolve: { resolverOpts: { urlAllowList: [] } } } as any,
+      });
+
+      after(function () {
+        urlOnly.terminate();
+      });
+
+      it('does not allow local files when flattening', async function () {
+        let error: Error | undefined;
+
+        try {
+          await deref(JSON.stringify(definition), {}, urlOnly);
+        } catch (e) {
+          error = e as Error;
+        }
+
+        assert.match(error!.message, /Error while flattening file/);
+      });
+
+      it('does not allow local files when dereferencing', async function () {
+        let error: Error | undefined;
+
+        try {
+          await deref(JSON.stringify(definition), { flatten: false }, urlOnly);
+        } catch (e) {
+          error = e as Error;
+        }
+
+        assert.match(error!.message, /Error while dereferencing file/);
+      });
+    });
+
+    describe('with dereference options', function () {
+      const circularDefinition = JSON.stringify({
+        openapi: '3.0.3',
+        info,
+        paths: {},
+        components: { schemas: { Node: { $ref: './circular.json#/Node' } } },
+      });
+      const strict = getLanguageService({
+        ...context,
+        referenceOptions: { dereference: { circular: 'error' } } as any,
+      });
+
+      after(function () {
+        strict.terminate();
+      });
+
+      it('flattens a circular external reference by default', async function () {
+        const flattened = JSON.parse(await deref(circularDefinition));
+
+        assert.property(flattened.components.schemas, 'Node');
+      });
+
+      it('applies dereference.circular when flattening', async function () {
+        let error: Error | undefined;
+
+        try {
+          await deref(circularDefinition, {}, strict);
+        } catch (e) {
+          error = e as Error;
+        }
+
+        assert.match(error!.message, /Error while flattening file/);
+      });
+    });
   });
 });

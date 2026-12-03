@@ -1,4 +1,4 @@
-import { Element, ObjectElement, isObjectElement } from '@swagger-api/apidom-core';
+import { ArrayElement, Element, ObjectElement, isObjectElement } from '@swagger-api/apidom-core';
 import {
   ComponentsSchemasElement,
   flattenSchemas,
@@ -23,7 +23,12 @@ export type PluginOptions = FlattenSchemasOptions;
 const hasRef = (element: Element) => (element as ObjectElement).hasKey('$ref');
 
 const adapter: FlattenSchemasAdapter = {
-  createSchemaReference: ($ref: string) => new SchemaElement({ $ref }),
+  createSchemaReference: ($ref: string) => {
+    const reference = new SchemaElement({ $ref });
+    // the reference is never placed inside a schema with an $id, so no identifier is in its way
+    reference.setMetaProperty('ancestorsSchemaIdentifiers', new ArrayElement());
+    return reference;
+  },
   createComponents: () => new ComponentsElement(),
   createComponentsSchemas: () => new ComponentsSchemasElement(),
   operations: (pathItem: ObjectElement) =>

@@ -246,4 +246,96 @@ describe('apidom-ls-deref-convert-json-schema', function () {
       assert.deepEqual(components.schemas.Pet, converted);
     });
   });
+
+  describe('given referenceOptions of the language service', function () {
+    const run = (service: ReturnType<typeof getLanguageService>, derefContext: DerefContext) => {
+      const text = JSON.stringify({
+        openapi: '3.0.3',
+        info,
+        paths: {},
+        components: { schemas: { Node: { $ref: '../flatten/circular.json#/Node' } } },
+      });
+      const doc = TextDocument.create('foo://bar/convert.json', 'json', 0, text);
+
+      return service.doDeref(doc, {
+        format: Format.JSON,
+        baseURI,
+        convertJSONSchema: true,
+        ...derefContext,
+      });
+    };
+
+    const withOptions = (referenceOptions: object) =>
+      getLanguageService({
+        ...context,
+        referenceOptions: referenceOptions as LanguageServiceContext['referenceOptions'],
+      });
+
+    it('converts a circular external reference by default', async function () {
+      const result = JSON.parse(await run(languageService, { flatten: true }));
+
+      assert.property(result.components.schemas, 'Node');
+    });
+
+    describe('with dereference options', function () {
+      const strict = withOptions({ dereference: { circular: 'error' } });
+
+      after(function () {
+        strict.terminate();
+      });
+
+      it('applies dereference.circular when converting', async function () {
+        try {
+          await run(strict, { flatten: false });
+
+          assert.fail('throws ConvertError');
+        } catch (error) {
+          assert.instanceOf(error, ConvertError);
+        }
+      });
+
+      it('applies dereference.circular when converting before flattening', async function () {
+        try {
+          await run(strict, { flatten: true });
+
+          assert.fail('throws ConvertError');
+        } catch (error) {
+          assert.instanceOf(error, ConvertError);
+        }
+      });
+    });
+
+    describe('with a URL allow list', function () {
+      const noUrls = withOptions({
+        resolve: { resolverOpts: { urlAllowList: [], fileAllowList: ['*'] } },
+      });
+      const httpsRef = JSON.stringify({
+        openapi: '3.0.3',
+        info,
+        paths: {},
+        components: { schemas: { Pet: { $ref: 'https://example.invalid/schema.json#/Pet' } } },
+      });
+
+      it('does not fetch an URL it does not allow when converting', async function () {
+        const doc = TextDocument.create('foo://bar/convert.json', 'json', 0, httpsRef);
+
+        try {
+          await noUrls.doDeref(doc, { format: Format.JSON, baseURI, convertJSONSchema: true });
+
+          assert.fail('throws ConvertError');
+        } catch (error) {
+          assert.instanceOf(error, ConvertError);
+          const causes: string[] = [];
+
+          for (let e = error as Error | undefined; e; e = e.cause as Error | undefined) {
+            causes.push(e.constructor.name);
+          }
+
+          assert.include(causes, 'UnmatchedResolverError');
+        } finally {
+          noUrls.terminate();
+        }
+      });
+    });
+  });
 });

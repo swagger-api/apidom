@@ -39,7 +39,6 @@ export type {
   BundleStrategyOptions,
 } from '../../../bundle/strategies/BundleStrategy.ts';
 export type { AncestorLineage } from '../../util.ts';
-export type { AsyncAPI2DereferenceVisitorOptions } from '../asyncapi-2/visitor.ts';
 
 // @ts-ignore
 const visitAsync = visit[Symbol.for('nodejs.util.promisify.custom')];

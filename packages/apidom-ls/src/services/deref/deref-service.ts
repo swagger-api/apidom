@@ -89,10 +89,8 @@ export class DefaultDerefService implements DerefService {
     const resolveOptions = {
       ...referenceOptions?.resolve,
       baseURI,
-      resolverOpts: {
-        fileAllowList: ['*'],
-        ...referenceOptions?.resolve?.resolverOpts,
-      },
+      // configured resolver options are used as a whole: a file allow list is not added to them
+      resolverOpts: referenceOptions?.resolve?.resolverOpts ?? { fileAllowList: ['*'] },
     };
 
     if (context?.convertJSONSchema && isOpenApi3_0Element(api)) {
@@ -119,6 +117,7 @@ export class DefaultDerefService implements DerefService {
       dereferenced = await flattenApiDOM(api, {
         resolve: resolveOptions,
         parse: { ...referenceOptions?.parse },
+        dereference: { ...referenceOptions?.dereference },
         flatten: {
           ...referenceOptions?.flatten,
           strategyOpts: {

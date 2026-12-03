@@ -1,0 +1,16 @@
+{
+  "swagger": "2.0",
+  "paths": {
+    "/pets": {
+      "$ref": "./nested/ex.json#/PetsPath"
+    }
+  },
+  "definitions": {
+    "Pet": {
+      "$ref": "./nested/ex.json#/Pet"
+    },
+    "Whole": {
+      "$ref": "./nested/whole.json"
+    }
+  }
+}

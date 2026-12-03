@@ -1,0 +1,15 @@
+{
+  "swagger": "2.0",
+  "paths": {
+    "/x": {
+      "$ref": "./entry.json#/paths/~1b"
+    }
+  },
+  "parameters": {
+    "P": {
+      "name": "ext",
+      "in": "header",
+      "type": "string"
+    }
+  }
+}

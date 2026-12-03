@@ -1,0 +1,21 @@
+{
+  "paths": {
+    "/pets": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "ok",
+            "schema": {
+              "$ref": "#/definitions/Alias"
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "Alias": {
+      "$ref": "../entry.json#/definitions/Error"
+    }
+  }
+}

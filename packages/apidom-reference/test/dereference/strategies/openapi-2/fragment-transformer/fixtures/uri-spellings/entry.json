@@ -1,0 +1,11 @@
+{
+  "swagger": "2.0",
+  "definitions": {
+    "A": {
+      "$ref": "./ext.json"
+    },
+    "B": {
+      "$ref": "./ext.json#"
+    }
+  }
+}

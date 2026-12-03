@@ -1,0 +1,12 @@
+{
+  "get": {
+    "responses": {
+      "200": {
+        "description": "ok",
+        "schema": {
+          "$ref": "../entry.json#/definitions/Error"
+        }
+      }
+    }
+  }
+}

@@ -104,7 +104,6 @@ export interface LanguageServiceContext {
   validationContext?: ValidationContext;
   completionContext?: CompletionContext;
   derefContext?: DerefContext;
-  flattenContext?: FlattenContext;
   symbolsContext?: SymbolsContext;
   colorsContext?: ColorsContext;
   linksContext?: LinksContext;
@@ -316,7 +315,6 @@ export interface LanguageSettings {
   validationContext?: ValidationContext;
   completionContext?: CompletionContext;
   derefContext?: DerefContext;
-  flattenContext?: FlattenContext;
   symbolsContext?: SymbolsContext;
   colorsContext?: ColorsContext;
   linksContext?: LinksContext;
@@ -364,14 +362,18 @@ export interface DerefContext {
   format?: Format;
   baseURI?: string;
   convertJSONSchema?: boolean;
+  /**
+   * Flatten instead of dereferencing (OpenAPI 2.0, 3.0, 3.1 and 3.2 only): external references
+   * are inlined, then inline schemas are moved to named definitions and replaced with references.
+   * `true` uses the default options.
+   */
+  flatten?: boolean | FlattenContext;
 }
 
 /**
  * @public
  */
 export interface FlattenContext {
-  format?: Format;
-  baseURI?: string;
   /**
    * Don't reuse a definition for structurally identical inline schemas.
    */
@@ -641,8 +643,6 @@ export interface LanguageService {
   doHover(document: TextDocument, position: Position): Promise<Hover | undefined>;
 
   doDeref(document: TextDocument, context?: DerefContext): Promise<string>;
-
-  doFlatten(document: TextDocument, context?: FlattenContext): Promise<string>;
 
   doLinks(document: TextDocument, context?: LinksContext): Promise<DocumentLink[]>;
 

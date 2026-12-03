@@ -480,6 +480,45 @@ describe('refractor', function () {
         });
       });
 
+      specify('should not extract the items of a map of arrays that has an $id', async function () {
+        const value = toValue(
+          await flatten(`
+          openapi: 3.1.0
+          paths:
+            /pets:
+              get:
+                responses:
+                  '200':
+                    description: ok
+                    content:
+                      application/json:
+                        schema:
+                          $id: https://example.com/map
+                          type: object
+                          additionalProperties:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                id:
+                                  type: integer
+          `),
+        );
+
+        // a reference to components would resolve against the $id, where there are none
+        expect(
+          value.paths['/pets'].get.responses['200'].content['application/json'].schema,
+        ).to.deep.equal({
+          $id: 'https://example.com/map',
+          type: 'object',
+          additionalProperties: {
+            type: 'array',
+            items: { type: 'object', properties: { id: { type: 'integer' } } },
+          },
+        });
+        expect(value.components).to.equal(undefined);
+      });
+
       specify('should leave extensions of responses alone', async function () {
         const value = toValue(
           await flatten(`

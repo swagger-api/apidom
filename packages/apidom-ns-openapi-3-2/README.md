@@ -801,3 +801,74 @@ toValue(normalized)
 //   'x-normalized': { 'discriminator-mapping': [ '/components/schemas/MyResponse' ] }
 // }
 ```
+
+#### Flatten Schemas plugin
+
+Moves inline schemas to named, reusable definitions, like the [`flatten` option of swagger-parser](https://github.com/swagger-api/swagger-parser/tree/master#3-flatten).
+Tools that need every model schema to have a name, such as code generators, can use it.
+This transformation is not guided by the OpenAPI 3.2.0 specification.
+
+Inline schemas of request bodies, parameters and responses of operations (including `query` and `additionalOperations`), and inline object schemas
+nested in properties of `components/schemas`, are moved to `components/schemas` and replaced with references.
+Following swagger-parser's rules, only object schemas with `properties` are extracted, including objects inside arrays and maps. Primitive schemas stay inline.
+An extracted schema is named after its `title` if it has one. Otherwise it gets a swagger-parser name such as `inline_response_200`, `pets_body` or `<Model>_<property>`.
+A suffix (`_1`, `_2`, …) avoids collisions with existing names. Structurally identical inline schemas share one definition.
+Internal references that pointed into a moved schema are rewritten to its new location. Existing references are never resolved.
+To inline external references before flattening, use `flatten` from `@swagger-api/apidom-reference`.
+
+Options:
+
+- `skipMatches` (default `false`): extract every inline schema on its own, even when an identical one was already extracted.
+- `flattenComposedSchemas` (default `false`): also extract inline `allOf` / `anyOf` / `oneOf` members. They get swagger-parser's names: the first is `<Name>AllOf_<n>`, and each later one builds on the name before it, as in `petspetsAllOf_2_3`.
+
+```js
+import { toValue } from '@swagger-api/apidom-core';
+import { parse } from '@swagger-api/apidom-parser-adapter-yaml-1-2';
+import { refractorPluginFlattenSchemas, OpenApi3_2Element } from '@swagger-api/apidom-ns-openapi-3-2';
+
+const yamlDefinition = `
+openapi: 3.2.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: pets
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+`;
+const apiDOM = await parse(yamlDefinition);
+const element = OpenApi3_2Element.refract(apiDOM.result, {
+  plugins: [refractorPluginFlattenSchemas()],
+});
+```
+
+`toValue(element)` then corresponds to:
+
+```yaml
+openapi: 3.2.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: pets
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/inline_response_200'
+components:
+  schemas:
+    inline_response_200:
+      type: object
+      properties:
+        id:
+          type: integer
+```
+
+This plugin is idempotent. The plugin function carries `pluginName: 'flatten-schemas'`.

@@ -1,0 +1,85 @@
+import {
+  ArrayElement,
+  Element,
+  cloneDeep,
+  ObjectElement,
+  isObjectElement,
+} from '@swagger-api/apidom-core';
+import {
+  ComponentsSchemasElement,
+  flattenSchemas,
+  flattenSchemasOperationFields,
+  isDiscriminatorElement,
+} from '@swagger-api/apidom-ns-openapi-3-0';
+import type {
+  FlattenSchemasAdapter,
+  FlattenSchemasOptions,
+} from '@swagger-api/apidom-ns-openapi-3-0';
+
+import OpenApi3_1Element from '../../elements/OpenApi3-1.ts';
+import ComponentsElement from '../../elements/Components.ts';
+import SchemaElement from '../../elements/Schema.ts';
+import { isPathItemElement, isReferenceElement, isSchemaElement } from '../../predicates.ts';
+
+/**
+ * @public
+ */
+export type PluginOptions = FlattenSchemasOptions;
+
+const hasRef = (element: Element) => (element as ObjectElement).hasKey('$ref');
+
+const adapter: FlattenSchemasAdapter = {
+  createSchemaReference: ($ref: string, resource?: Element) => {
+    const reference = new SchemaElement({ $ref });
+    // a reference to components sits outside any $id, one inside a resource is relative to it
+    const ancestorsSchemaIdentifiers =
+      resource === undefined
+        ? new ArrayElement()
+        : cloneDeep(resource.getMetaProperty('ancestorsSchemaIdentifiers', new ArrayElement()));
+    reference.setMetaProperty('ancestorsSchemaIdentifiers', ancestorsSchemaIdentifiers);
+    return reference;
+  },
+  createComponents: () => new ComponentsElement(),
+  createComponentsSchemas: () => new ComponentsSchemasElement(),
+  operations: (pathItem: ObjectElement) =>
+    flattenSchemasOperationFields.map((field) => pathItem.get(field)).filter(isObjectElement),
+  isReference: (element: Element) =>
+    isReferenceElement(element) ||
+    ((isPathItemElement(element) || isSchemaElement(element)) && hasRef(element)),
+  isDiscriminator: (element: Element) => isDiscriminatorElement(element),
+  isSchema: (element: Element) => isSchemaElement(element),
+  resourceKeyword: '$id',
+};
+
+/**
+ * Flattening of inline schemas, as swagger-parser's `flatten` option does.
+ *
+ * This transformation is not guided by the OpenAPI 3.1 specification.
+ *
+ * Inline schemas of request bodies, parameters and responses of the operations, and inline object
+ * schemas nested in properties of component schemas, are moved to `components/schemas` and
+ * replaced with references to them. Names follow swagger-parser: the schema's `title`, or e.g.
+ * `inline_response_200`, `pets_body`, `<Model>_<property>`. Internal references that pointed into
+ * a moved schema are rewritten to its new location. Existing references are never resolved.
+ *
+ * The returned plugin carries `pluginName: 'flatten-schemas'`, so tools that apply it themselves
+ * (apidom-reference `flatten`) can recognize it in `refractorOpts.plugins`.
+ *
+ * NOTE: this plugin is idempotent
+ * @public
+ */
+const plugin = (options: PluginOptions = {}) =>
+  Object.assign(
+    () => ({
+      visitor: {
+        OpenApi3_1Element: {
+          leave(element: OpenApi3_1Element) {
+            flattenSchemas(element, adapter, options);
+          },
+        },
+      },
+    }),
+    { pluginName: 'flatten-schemas' },
+  );
+
+export default plugin;

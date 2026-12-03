@@ -32,6 +32,8 @@ export { default as refractorPluginNormalizeHeaderExamples } from './refractor/p
 export type { PluginOptions as RefractorPluginNormalizeHeaderExamplesOptions } from './refractor/plugins/normalize-header-examples/index.ts';
 export { default as refractorPluginNormalizeDiscriminatorMapping } from './refractor/plugins/normalize-discriminator-mapping.ts';
 export type { PluginOptions as RefractorPluginNormalizeDiscriminatorMappingOptions } from './refractor/plugins/normalize-discriminator-mapping.ts';
+export { default as refractorPluginFlattenSchemas } from './refractor/plugins/flatten-schemas.ts';
+export type { PluginOptions as RefractorPluginFlattenSchemasOptions } from './refractor/plugins/flatten-schemas.ts';
 export { default as createToolbox } from './refractor/toolbox.ts';
 export type {
   Predicates as ToolboxPredicates,

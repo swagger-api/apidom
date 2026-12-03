@@ -2113,6 +2113,21 @@ await bundle('https://raw.githubusercontent.com/OAI/OpenAPI-Specification/main/e
 Bundle strategy determines how a document is bundled into a Compound Document. Depending on document `mediaType` option,
 every strategy differs significantly. `Bundle component` comes with the default bundle strategies listed below.
 
+##### [openapi-2](https://github.com/swagger-api/apidom/tree/main/packages/apidom-reference/src/bundle/strategies/openapi-2)
+
+Bundle strategy for bundling [OpenApi 2.0](https://github.com/OAI/OpenAPI-Specification/blob/main/versions/2.0.md) definitions.
+Like the `openapi-3-1` strategy, it returns the document unchanged.
+
+Supported media types:
+
+```js
+[
+  'application/vnd.oai.openapi;version=2.0',
+  'application/vnd.oai.openapi+json;version=2.0',
+  'application/vnd.oai.openapi+yaml;version=2.0'
+]
+```
+
 ##### [openapi-3-0](https://github.com/swagger-api/apidom/tree/main/packages/apidom-reference/src/bundle/strategies/openapi-3-0)
 
 Bundle strategy for bundling [OpenApi 3.0.4](https://spec.openapis.org/oas/v3.0.4.html) definitions.
@@ -2197,6 +2212,7 @@ returns `true` or until entire list of strategies is exhausted (throws error).
 
 ```js
 [
+  new OpenAPI2BundleStrategy(),
   new OpenAPI3_0BundleStrategy(),
   new OpenAPI3_1BundleStrategy(),
   new OpenAPI3_2BundleStrategy(),

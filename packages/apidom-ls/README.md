@@ -785,6 +785,50 @@ const dereferenced = await languageService.doDeref(document);
         "format": "int64"
 ```
 
+### Flattening
+
+The ApiDOM Language Service can flatten an OpenAPI 2.0, 3.0, 3.1 or 3.2 document the way swagger-parser's
+`flatten` option does: external references are inlined, then inline schemas are moved to
+`components/schemas` (`definitions` in OpenAPI 2.0) and replaced with references.
+It uses `flattenApiDOM` of `@swagger-api/apidom-reference`.
+
+```js
+import { TextDocument } from 'vscode-languageserver-textdocument';
+import { getLanguageService } from '@swagger-api/apidom-ls';
+
+const languageService = getLanguageService({});
+
+const openapiDoc = `openapi: 3.0.3
+info:
+  title: Pets
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+`;
+
+const document = TextDocument.create('foo://bar/file.yaml', 'apidom', 0, openapiDoc);
+
+const flattened = await languageService.doFlatten(document, {
+  skipMatches: false,
+  flattenComposedSchemas: false,
+});
+```
+
+`FlattenContext` accepts `format` and `baseURI` like `DerefContext`, plus `skipMatches` and
+`flattenComposedSchemas`. When no context is passed, the `flattenContext` of the language service
+settings is used. An empty string is returned when no API document can be parsed.
+
 ### JSON Pointer Position
 
 The ApiDOM Language Service can find a position in the document corresponding to the given JSON Pointer.

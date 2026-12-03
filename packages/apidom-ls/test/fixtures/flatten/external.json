@@ -1,0 +1,9 @@
+{
+  "Pet": {
+    "type": "object",
+    "title": "Pet",
+    "properties": {
+      "name": { "type": "string" }
+    }
+  }
+}

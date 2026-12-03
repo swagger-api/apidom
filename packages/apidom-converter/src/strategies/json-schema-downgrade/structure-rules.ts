@@ -10,6 +10,8 @@ import {
 
 import { addKeyword } from './value-rules.ts';
 import { stashKey, stashKeyword } from './walk.ts';
+import { APPLICATOR_KEYWORDS } from './profile.ts';
+import type { TargetProfile } from './profile.ts';
 import type { Warnings } from './warnings.ts';
 
 const addApplicator = (schema: ObjectElement, keyword: 'anyOf' | 'oneOf', items: Element[]) =>
@@ -98,7 +100,7 @@ const foldConditional = (schema: ObjectElement, warnings: Warnings) => {
  * Groups of keywords moved together into `x-conversion-*`: moving one without the others would
  * change what the remaining keyword means.
  */
-const moveGroups = (schema: ObjectElement): string[][] => {
+const moveGroups = (schema: ObjectElement, profile: TargetProfile): string[][] => {
   const groups: string[][] = [];
   const has = (keyword: string) => schema.hasKey(keyword);
 
@@ -133,11 +135,23 @@ const moveGroups = (schema: ObjectElement): string[][] => {
     if (has(keyword)) groups.push([keyword]);
   });
 
+  // without `anyOf`, `oneOf` and `not`, conditionals and dependencies can't be folded either
+  if (!profile.hasApplicators) {
+    const conditional = ['if', 'then', 'else'].filter(has);
+    if (conditional.length > 0) groups.push(conditional);
+    [...APPLICATOR_KEYWORDS, 'dependentRequired', 'dependentSchemas', 'dependencies'].forEach(
+      (keyword) => {
+        if (has(keyword)) groups.push([keyword]);
+      },
+    );
+  }
+
   return groups;
 };
 
 /**
- * OpenAPI 3.0 requires `items` for arrays; `{}` accepts what a missing `items` accepts.
+ * OpenAPI 3.0 requires `items` for arrays (and ApiDOM's OpenAPI 2.0 lint too); `{}` accepts what a
+ * missing `items` accepts.
  */
 export const ensureArrayItems = (schema: ObjectElement): void => {
   if (toValue(schema.get('type')) === 'array' && !schema.hasKey('items')) {
@@ -145,15 +159,15 @@ export const ensureArrayItems = (schema: ObjectElement): void => {
   }
 };
 
-const moveKeywords = (schema: ObjectElement, warnings: Warnings) => {
-  moveGroups(schema).forEach((group) => {
+const moveKeywords = (schema: ObjectElement, warnings: Warnings, profile: TargetProfile) => {
+  moveGroups(schema, profile).forEach((group) => {
     group.forEach((keyword) => stashKeyword(schema, keyword));
     const [keyword] = group;
     const moved = group.map((name) => `"${name}"`).join(' and ');
     warnings.add(
       schema.get(stashKey(keyword)),
       'moved-keyword',
-      `${moved} ${group.length > 1 ? 'are' : 'is'} not supported in OpenAPI 3.0 and ${
+      `${moved} ${group.length > 1 ? 'are' : 'is'} not supported in ${profile.name} and ${
         group.length > 1 ? 'were' : 'was'
       } moved to ${group.map((name) => `"${stashKey(name)}"`).join(' and ')}`,
     );
@@ -161,11 +175,16 @@ const moveKeywords = (schema: ObjectElement, warnings: Warnings) => {
 };
 
 /**
- * Applies the structural rules to one schema, in place: keywords without an OpenAPI 3.0 form
- * move to `x-conversion-*`, conditionals and dependencies fold into applicators.
+ * Applies the structural rules to one schema, in place: keywords without a form in the target
+ * move to `x-conversion-*`, conditionals and dependencies fold into applicators (or move, when the
+ * target has no applicators).
  */
-const applyStructureRules = (schema: ObjectElement, warnings: Warnings): void => {
-  moveKeywords(schema, warnings);
+const applyStructureRules = (
+  schema: ObjectElement,
+  warnings: Warnings,
+  profile: TargetProfile,
+): void => {
+  moveKeywords(schema, warnings, profile);
   foldConditional(schema, warnings);
   foldDependencies(schema);
 };

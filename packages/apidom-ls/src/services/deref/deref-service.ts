@@ -1,15 +1,5 @@
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { isString } from 'ramda-adjunct';
-import {
-  ArraySlice,
-  Element,
-  filter,
-  ObjectElement,
-  toJSON,
-  toString,
-  toYAML,
-  toValue,
-} from '@swagger-api/apidom-core';
+import { ObjectElement, toJSON, toString, toYAML, toValue } from '@swagger-api/apidom-core';
 import { dereferenceApiDOM } from '@swagger-api/apidom-reference';
 import { convertApiDOM } from '@swagger-api/apidom-converter';
 import {
@@ -20,6 +10,7 @@ import {
 import { DerefContext, Format, LanguageSettings } from '../../apidom-language-types.ts';
 import { parse } from '../../parser-factory.ts';
 import { isJsonDoc } from '../../utils/utils.ts';
+import { getBaseURI } from './util.ts';
 
 export interface DerefService {
   doDeref(textDocument: TextDocument, derefContext: DerefContext): Promise<string>;
@@ -59,28 +50,7 @@ export class DefaultDerefService implements DerefService {
     // no API document has been parsed
     if (api === undefined) return '';
 
-    let baseURI: string | undefined = '/foo';
-
-    const servers: ArraySlice = filter((el: Element) => {
-      return toValue(el.classes).includes('servers');
-    }, api);
-
-    // TODO (francesco.tumanischvili@smartbear.com): this needs to be replaced by good metadata ('serverURL' to URLS and/or adapter/plugin
-    if (servers && !servers.isEmpty) {
-      const serversValue = toValue(servers.first);
-      // OAS
-      if (Array.isArray(serversValue)) {
-        if (!servers.isEmpty) {
-          const firstServer = serversValue[0];
-          baseURI = firstServer.url;
-        }
-        // ASYNC
-      } else if (Object.keys(serversValue).length > 0) {
-        const firstServer = serversValue[Object.keys(serversValue)[0]];
-        baseURI = firstServer.url;
-      }
-    }
-    baseURI = isString(context?.baseURI) ? context?.baseURI : baseURI;
+    const baseURI = getBaseURI(api, context?.baseURI);
     const format =
       typeof context?.format !== 'undefined' && context.format in Format
         ? context.format

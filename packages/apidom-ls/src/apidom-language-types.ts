@@ -104,6 +104,7 @@ export interface LanguageServiceContext {
   validationContext?: ValidationContext;
   completionContext?: CompletionContext;
   derefContext?: DerefContext;
+  flattenContext?: FlattenContext;
   symbolsContext?: SymbolsContext;
   colorsContext?: ColorsContext;
   linksContext?: LinksContext;
@@ -315,6 +316,7 @@ export interface LanguageSettings {
   validationContext?: ValidationContext;
   completionContext?: CompletionContext;
   derefContext?: DerefContext;
+  flattenContext?: FlattenContext;
   symbolsContext?: SymbolsContext;
   colorsContext?: ColorsContext;
   linksContext?: LinksContext;
@@ -362,6 +364,22 @@ export interface DerefContext {
   format?: Format;
   baseURI?: string;
   convertJSONSchema?: boolean;
+}
+
+/**
+ * @public
+ */
+export interface FlattenContext {
+  format?: Format;
+  baseURI?: string;
+  /**
+   * Don't reuse a definition for structurally identical inline schemas.
+   */
+  skipMatches?: boolean;
+  /**
+   * Also extract inline allOf/anyOf/oneOf members (OpenAPI 3.x only).
+   */
+  flattenComposedSchemas?: boolean;
 }
 
 /**
@@ -623,6 +641,8 @@ export interface LanguageService {
   doHover(document: TextDocument, position: Position): Promise<Hover | undefined>;
 
   doDeref(document: TextDocument, context?: DerefContext): Promise<string>;
+
+  doFlatten(document: TextDocument, context?: FlattenContext): Promise<string>;
 
   doLinks(document: TextDocument, context?: LinksContext): Promise<DocumentLink[]>;
 

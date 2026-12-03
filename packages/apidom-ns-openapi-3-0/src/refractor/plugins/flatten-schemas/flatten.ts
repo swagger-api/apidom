@@ -38,8 +38,11 @@ export interface FlattenSchemasOptions {
  * @public
  */
 export interface FlattenSchemasAdapter {
-  /** Creates a schema that references `#/components/schemas/<name>`. */
-  createSchemaReference($ref: string): ObjectElement;
+  /**
+   * Creates a schema that references `$ref`: `#/components/schemas/<name>`, or, inside the
+   * resource of an `$id`, a reference relative to `resource`, the schema that has the `$id`.
+   */
+  createSchemaReference($ref: string, resource?: Element): ObjectElement;
   createComponents(): ObjectElement;
   createComponentsSchemas(): ObjectElement;
   /** The operations of a Path Item, in the order swagger-parser reads them. */
@@ -664,10 +667,11 @@ const flattenSchemas = (
         list.forEach((slot) => {
           if (!slot.back || slot.scope === undefined) return;
           let reference: ObjectElement;
-          if (isSame(slot.scope, target)) reference = adapter.createSchemaReference('#');
-          else if (isSame(slot.scope, first.scope!))
-            reference = adapter.createSchemaReference(pointer);
-          else return;
+          if (isSame(slot.scope, target)) {
+            reference = adapter.createSchemaReference('#', slot.scope);
+          } else if (isSame(slot.scope, first.scope!)) {
+            reference = adapter.createSchemaReference(pointer, slot.scope);
+          } else return;
           (slot.holder as ObjectElement).set(slot.key as string, reference);
           changed = true;
         });
@@ -684,8 +688,9 @@ const flattenSchemas = (
         if (!moves && !slot.back) return;
         let reference: ObjectElement;
         if (slot.scope === undefined) reference = makeRef(name!);
-        else if (isSame(slot.scope, target)) reference = adapter.createSchemaReference('#');
-        else return;
+        else if (isSame(slot.scope, target)) {
+          reference = adapter.createSchemaReference('#', slot.scope);
+        } else return;
         (slot.holder as ObjectElement).set(slot.key as string, reference);
         changed = true;
       });

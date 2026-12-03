@@ -2,7 +2,6 @@ import {
   ArrayElement,
   BooleanElement,
   Element,
-  NullElement,
   ObjectElement,
   cloneDeep,
   isArrayElement,
@@ -13,30 +12,28 @@ import {
   toValue,
 } from '@swagger-api/apidom-core';
 
-import {
-  DROPPED_KEYWORDS,
-  IDENTIFIER_KEYWORDS,
-  TYPE_SPECIFIC_KEYWORDS,
-  isUnknownKeyword,
-} from './keywords.ts';
+import { IDENTIFIER_KEYWORDS } from './keywords.ts';
 import { subschemaPositions } from './walk.ts';
+import type { TargetProfile } from './profile.ts';
 import type { Warnings } from './warnings.ts';
 
 /**
  * Converts a boolean schema into an equivalent object schema. The metadata is kept, as it holds
  * the references that point at the schema.
  */
-export const booleanSchemaToObject = (element: BooleanElement): ObjectElement =>
-  new ObjectElement(
-    toValue(element) ? {} : { not: {} },
-    cloneDeep(element.meta),
-    cloneDeep(element.attributes),
-  );
+export const booleanSchemaToObject = (
+  element: BooleanElement,
+  profile: TargetProfile,
+): ObjectElement => {
+  const schema = new ObjectElement({}, cloneDeep(element.meta), cloneDeep(element.attributes));
+  if (!toValue(element)) profile.rejectAll(schema);
+  return schema;
+};
 
 /**
  * Appends schemas to `allOf`, creating it when missing.
  */
-const appendAllOf = (schema: ObjectElement, ...items: Element[]): void => {
+export const appendAllOf = (schema: ObjectElement, ...items: Element[]): void => {
   const allOf = schema.get('allOf');
   if (isArrayElement(allOf)) {
     items.forEach((item) => allOf.push(item));
@@ -57,12 +54,12 @@ export const addKeyword = (schema: ObjectElement, keyword: string, value: Elemen
   }
 };
 
-export const convertBooleanSubschemas = (schema: ObjectElement): void => {
+export const convertBooleanSubschemas = (schema: ObjectElement, profile: TargetProfile): void => {
   subschemaPositions(schema)
     .filter((position) => position.keyword !== 'additionalProperties')
     .forEach((position) => {
       if (isBooleanElement(position.element)) {
-        position.replace(booleanSchemaToObject(position.element));
+        position.replace(booleanSchemaToObject(position.element, profile));
       }
     });
 };
@@ -92,25 +89,14 @@ const convertExamples = (schema: ObjectElement, warnings: Warnings): void => {
   }
 };
 
-const setNullOnly = (schema: ObjectElement): void => {
-  schema.set('type', 'string');
-  schema.set('nullable', true);
-  schema.set('enum', new ArrayElement([new NullElement()]));
-};
-
 /**
- * Makes a schema accept nothing, keeping an existing `not`.
+ * Whether the schema's own `type`, nullable keyword and `enum` accept `null`.
  */
-const rejectAll = (schema: ObjectElement): void => addKeyword(schema, 'not', new ObjectElement({}));
-
-/**
- * Whether the schema's own `type`, `nullable` and `enum` accept `null`.
- */
-const allowsNull = (schema: ObjectElement): boolean => {
+const allowsNull = (schema: ObjectElement, profile: TargetProfile): boolean => {
   const type = schema.get('type');
   const typeAllowsNull =
     type === undefined ||
-    toValue(schema.get('nullable')) === true ||
+    toValue(schema.get(profile.nullableKeyword)) === true ||
     (isStringElement(type) && toValue(type) === 'null') ||
     (isArrayElement(type) && type.content.some((item) => toValue(item) === 'null'));
   const enumElement = schema.get('enum');
@@ -124,17 +110,17 @@ const allowsNull = (schema: ObjectElement): boolean => {
  * Converts `const`. Returns whether the schema must take the null-only form (`const: null` that
  * the schema's `type` and `enum` allow); a `const: null` they don't allow makes it accept nothing.
  */
-const convertConst = (schema: ObjectElement): boolean => {
+const convertConst = (schema: ObjectElement, profile: TargetProfile): boolean => {
   if (!schema.hasKey('const')) return false;
   const value = schema.get('const');
   schema.remove('const');
 
   if (isNullElement(value)) {
-    if (allowsNull(schema)) {
+    if (allowsNull(schema, profile)) {
       schema.remove('type');
       return true;
     }
-    rejectAll(schema);
+    profile.rejectAll(schema);
     return false;
   }
 
@@ -142,32 +128,16 @@ const convertConst = (schema: ObjectElement): boolean => {
   return false;
 };
 
-const splitTypes = (schema: ObjectElement, types: string[], nullable: boolean): ObjectElement[] => {
-  const moved = new Set<string>();
-  const branches = types.map((type) => {
-    const branch = new ObjectElement({ type });
-    (TYPE_SPECIFIC_KEYWORDS[type] ?? []).forEach((keyword) => {
-      if (!schema.hasKey(keyword)) return;
-      branch.set(keyword, cloneDeep(schema.get(keyword)));
-      moved.add(keyword);
-    });
-    if (nullable) branch.set('nullable', true);
-    return branch;
-  });
-
-  moved.forEach((keyword) => schema.remove(keyword));
-  schema.remove('type');
-
-  addKeyword(schema, 'anyOf', new ArrayElement(branches));
-
-  return branches;
-};
-
 /**
- * Converts `type`. Returns the branches created when several types are split into `anyOf`; the
- * type-specific keywords moved into them still need the remaining value rules.
+ * Converts `type`. Returns the schemas created when several types are split (see the profile's
+ * `splitTypes`); the type-specific keywords moved into them still need the remaining value rules.
  */
-const convertType = (schema: ObjectElement, nullOnlyFromConst: boolean): ObjectElement[] => {
+const convertType = (
+  schema: ObjectElement,
+  nullOnlyFromConst: boolean,
+  warnings: Warnings,
+  profile: TargetProfile,
+): ObjectElement[] => {
   const type = schema.get('type');
   let nullOnly = nullOnlyFromConst;
   let branches: ObjectElement[] = [];
@@ -183,9 +153,9 @@ const convertType = (schema: ObjectElement, nullOnlyFromConst: boolean): ObjectE
       nullOnly = true;
     } else if (others.length === 1) {
       schema.set('type', others[0]);
-      if (hasNull) schema.set('nullable', true);
+      if (hasNull) profile.setNullable(schema, warnings);
     } else {
-      branches = splitTypes(schema, others, hasNull);
+      branches = profile.splitTypes(schema, others, hasNull, warnings);
     }
   }
 
@@ -195,24 +165,24 @@ const convertType = (schema: ObjectElement, nullOnlyFromConst: boolean): ObjectE
     if (isArrayElement(enumElement) && !enumElement.content.some(isNullElement)) {
       schema.remove('type');
       schema.remove('enum');
-      rejectAll(schema);
+      profile.rejectAll(schema);
     } else {
-      setNullOnly(schema);
+      profile.setNullOnly(schema);
     }
   }
   return branches;
 };
 
-const removeUnreachableNullFromEnum = (schema: ObjectElement): void => {
+const removeUnreachableNullFromEnum = (schema: ObjectElement, profile: TargetProfile): void => {
   const enumElement = schema.get('enum');
   if (!isArrayElement(enumElement) || !isStringElement(schema.get('type'))) return;
-  if (toValue(schema.get('nullable')) === true) return;
+  if (toValue(schema.get(profile.nullableKeyword)) === true) return;
   if (!enumElement.content.some(isNullElement)) return;
 
   const kept = enumElement.content.filter((item) => !isNullElement(item));
   if (kept.length === 0) {
     schema.remove('enum');
-    rejectAll(schema);
+    profile.rejectAll(schema);
   } else {
     schema.set('enum', new ArrayElement(kept));
   }
@@ -243,13 +213,13 @@ const convertExclusiveBound = (
 };
 
 /**
- * An empty `enum` accepts no value, but OpenAPI 3.0 requires at least one item.
+ * An empty `enum` accepts no value, but OpenAPI 3.0 and 2.0 require at least one item.
  */
-const convertEmptyEnum = (schema: ObjectElement): void => {
+const convertEmptyEnum = (schema: ObjectElement, profile: TargetProfile): void => {
   const enumElement = schema.get('enum');
   if (!isArrayElement(enumElement) || enumElement.length > 0) return;
   schema.remove('enum');
-  rejectAll(schema);
+  profile.rejectAll(schema);
 };
 
 const removeEmptyRequired = (schema: ObjectElement): void => {
@@ -257,32 +227,36 @@ const removeEmptyRequired = (schema: ObjectElement): void => {
   if (isArrayElement(required) && required.length === 0) schema.remove('required');
 };
 
-const dropKeywords = (schema: ObjectElement, warnings: Warnings): void => {
-  [...DROPPED_KEYWORDS, ...IDENTIFIER_KEYWORDS].forEach((keyword) => {
+const dropKeywords = (schema: ObjectElement, warnings: Warnings, profile: TargetProfile): void => {
+  [...profile.removedKeywords, ...IDENTIFIER_KEYWORDS].forEach((keyword) => {
     if (!schema.hasKey(keyword)) return;
     warnings.add(
       schema.get(keyword),
       'dropped-keyword',
-      `"${keyword}" is not supported in OpenAPI 3.0 and was removed`,
+      `"${keyword}" is not supported in ${profile.name} and was removed`,
     );
     schema.remove(keyword);
   });
 };
 
 /**
- * Removes the keywords left that OpenAPI 3.0 does not allow in a Schema Object, such as
+ * Removes the keywords left that the target does not allow in a Schema Object, such as
  * annotations of custom JSON Schema vocabularies (JSON Schema ignores unknown keywords).
  */
-const dropUnknownKeywords = (schema: ObjectElement, warnings: Warnings): void => {
+const dropUnknownKeywords = (
+  schema: ObjectElement,
+  warnings: Warnings,
+  profile: TargetProfile,
+): void => {
   schema
     .keys()
     .map(String)
-    .filter(isUnknownKeyword)
+    .filter(profile.isUnknownKeyword)
     .forEach((keyword) => {
       warnings.add(
         schema.get(keyword),
         'dropped-keyword',
-        `"${keyword}" is not supported in OpenAPI 3.0 and was removed`,
+        `"${keyword}" is not supported in ${profile.name} and was removed`,
       );
       schema.remove(keyword);
     });
@@ -292,18 +266,22 @@ const dropUnknownKeywords = (schema: ObjectElement, warnings: Warnings): void =>
  * Applies the value rules to one schema, in place. Boolean subschemas must already be converted
  * (see `convertBooleanSubschemas`); subschemas themselves are handled separately.
  */
-const applyValueRules = (schema: ObjectElement, warnings: Warnings): void => {
+const applyValueRules = (
+  schema: ObjectElement,
+  warnings: Warnings,
+  profile: TargetProfile,
+): void => {
   convertExamples(schema, warnings);
-  convertEmptyEnum(schema);
-  const nullOnlyFromConst = convertConst(schema);
-  const branches = convertType(schema, nullOnlyFromConst);
-  removeUnreachableNullFromEnum(schema);
+  convertEmptyEnum(schema, profile);
+  const nullOnlyFromConst = convertConst(schema, profile);
+  const branches = convertType(schema, nullOnlyFromConst, warnings, profile);
+  removeUnreachableNullFromEnum(schema, profile);
   convertExclusiveBound(schema, 'exclusiveMinimum', 'minimum');
   convertExclusiveBound(schema, 'exclusiveMaximum', 'maximum');
   removeEmptyRequired(schema);
-  dropKeywords(schema, warnings);
-  dropUnknownKeywords(schema, warnings);
-  branches.forEach((branch) => applyValueRules(branch, warnings));
+  dropKeywords(schema, warnings, profile);
+  dropUnknownKeywords(schema, warnings, profile);
+  branches.forEach((branch) => applyValueRules(branch, warnings, profile));
 };
 
 export default applyValueRules;

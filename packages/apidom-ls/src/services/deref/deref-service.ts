@@ -1,6 +1,16 @@
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { ObjectElement, toJSON, toString, toYAML, toValue } from '@swagger-api/apidom-core';
-import { dereferenceApiDOM } from '@swagger-api/apidom-reference';
+import { isString } from 'ramda-adjunct';
+import {
+  ArraySlice,
+  Element,
+  filter,
+  ObjectElement,
+  toJSON,
+  toString,
+  toYAML,
+  toValue,
+} from '@swagger-api/apidom-core';
+import { dereferenceApiDOM, flattenApiDOM } from '@swagger-api/apidom-reference';
 import { convertApiDOM } from '@swagger-api/apidom-converter';
 import {
   isOpenApi3_0Element,
@@ -10,7 +20,6 @@ import {
 import { DerefContext, Format, LanguageSettings } from '../../apidom-language-types.ts';
 import { parse } from '../../parser-factory.ts';
 import { isJsonDoc } from '../../utils/utils.ts';
-import { getBaseURI } from './util.ts';
 
 export interface DerefService {
   doDeref(textDocument: TextDocument, derefContext: DerefContext): Promise<string>;
@@ -50,16 +59,39 @@ export class DefaultDerefService implements DerefService {
     // no API document has been parsed
     if (api === undefined) return '';
 
-    const baseURI = getBaseURI(api, context?.baseURI);
+    let baseURI: string | undefined = '/foo';
+
+    if (isString(context?.baseURI)) {
+      baseURI = context?.baseURI;
+    } else {
+      const servers: ArraySlice = filter((el: Element) => {
+        return toValue(el.classes).includes('servers');
+      }, api);
+
+      // TODO (francesco.tumanischvili@smartbear.com): this needs to be replaced by good metadata ('serverURL' to URLS and/or adapter/plugin
+      if (servers && !servers.isEmpty) {
+        const serversValue = toValue(servers.first);
+        // OAS
+        if (Array.isArray(serversValue)) {
+          baseURI = serversValue[0]?.url ?? baseURI;
+          // ASYNC
+        } else if (Object.keys(serversValue).length > 0) {
+          baseURI = serversValue[Object.keys(serversValue)[0]]?.url ?? baseURI;
+        }
+      }
+    }
     const format =
       typeof context?.format !== 'undefined' && context.format in Format
         ? context.format
         : textFormat;
 
+    const { referenceOptions } = this.settings ?? {};
     const resolveOptions = {
+      ...referenceOptions?.resolve,
       baseURI,
       resolverOpts: {
         fileAllowList: ['*'],
+        ...referenceOptions?.resolve?.resolverOpts,
       },
     };
 
@@ -79,10 +111,29 @@ export class DefaultDerefService implements DerefService {
       api = <ObjectElement>converted.api;
     }
 
-    // dereference
-    const dereferenced = await dereferenceApiDOM(api, {
-      resolve: resolveOptions,
-    });
+    let dereferenced: Element;
+
+    if (context?.flatten) {
+      const flattenContext = context.flatten === true ? {} : context.flatten;
+
+      dereferenced = await flattenApiDOM(api, {
+        resolve: resolveOptions,
+        parse: { ...referenceOptions?.parse },
+        flatten: {
+          ...referenceOptions?.flatten,
+          strategyOpts: {
+            ...referenceOptions?.flatten?.strategyOpts,
+            ...flattenContext,
+          },
+        },
+      });
+    } else {
+      dereferenced = await dereferenceApiDOM(api, {
+        resolve: resolveOptions,
+        parse: { ...referenceOptions?.parse },
+        dereference: { ...referenceOptions?.dereference },
+      });
+    }
 
     return format === Format.JSON
       ? toJSON(dereferenced, undefined, 2)

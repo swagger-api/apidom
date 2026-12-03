@@ -785,49 +785,25 @@ const dereferenced = await languageService.doDeref(document);
         "format": "int64"
 ```
 
-### Flattening
+#### Flattening
 
-The ApiDOM Language Service can flatten an OpenAPI 2.0, 3.0, 3.1 or 3.2 document the way swagger-parser's
-`flatten` option does: external references are inlined, then inline schemas are moved to
-`components/schemas` (`definitions` in OpenAPI 2.0) and replaced with references.
-It uses `flattenApiDOM` of `@swagger-api/apidom-reference`.
+With the `flatten` option, `doDeref` flattens an OpenAPI 2.0, 3.0, 3.1 or 3.2 document the way
+swagger-parser's `flatten` option does, instead of dereferencing it: external references are inlined,
+then inline schemas are moved to `components/schemas` (`definitions` in OpenAPI 2.0) and replaced with
+references. The result still contains `$ref`s. Other specifications have no flatten strategy and are rejected.
 
 ```js
-import { TextDocument } from 'vscode-languageserver-textdocument';
-import { getLanguageService } from '@swagger-api/apidom-ls';
-
-const languageService = getLanguageService({});
-
-const openapiDoc = `openapi: 3.0.3
-info:
-  title: Pets
-  version: 1.0.0
-paths:
-  /pets:
-    get:
-      responses:
-        '200':
-          description: ok
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  id:
-                    type: integer
-`;
-
-const document = TextDocument.create('foo://bar/file.yaml', 'apidom', 0, openapiDoc);
-
-const flattened = await languageService.doFlatten(document, {
-  skipMatches: false,
-  flattenComposedSchemas: false,
+const flattened = await languageService.doDeref(document, {
+  flatten: { skipMatches: false, flattenComposedSchemas: false },
 });
 ```
 
-`FlattenContext` accepts `format` and `baseURI` like `DerefContext`, plus `skipMatches` and
-`flattenComposedSchemas`. When no context is passed, the `flattenContext` of the language service
-settings is used. An empty string is returned when no API document can be parsed.
+`flatten: true` uses the default options. `skipMatches` stops structurally identical inline schemas
+from sharing one definition, and `flattenComposedSchemas` also extracts inline `allOf`/`anyOf`/`oneOf`
+members (OpenAPI 3.x only). It combines with `convertJSONSchema`: the document is converted first.
+
+The `referenceOptions` of the language service settings (`resolve`, `parse`, `dereference`, `flatten`)
+apply to `doDeref`; a configured `resolve.resolverOpts` replaces the default `fileAllowList: ['*']`.
 
 ### JSON Pointer Position
 

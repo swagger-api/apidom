@@ -477,7 +477,9 @@ const flattenSchemas = (
               const innerItems = items(inner);
               if (isObjectSchema(innerItems)) {
                 key = `inline_response_map_items${key}`;
-                flattenMapSchema(innerItems, key, pathname, inner, 'items');
+                if (!identified(mediaSchema)) {
+                  flattenMapSchema(innerItems, key, pathname, inner, 'items');
+                }
               }
             }
           }

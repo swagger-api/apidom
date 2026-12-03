@@ -1,0 +1,11 @@
+Response:
+  description: ok
+  schema:
+    $ref: '#/Alias'
+Alias:
+  $ref: '#/Node'
+Node:
+  type: object
+  properties:
+    child:
+      $ref: '#/Node'

@@ -1,0 +1,27 @@
+{
+  "swagger": "2.0",
+  "paths": {
+    "/pets": {
+      "$ref": "./ex.json#/PetsPath"
+    },
+    "/items": {
+      "get": {
+        "parameters": [
+          {
+            "$ref": "./ex.json#/Limit"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok"
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "Pet": {
+      "$ref": "./ex.json#/Pet"
+    }
+  }
+}

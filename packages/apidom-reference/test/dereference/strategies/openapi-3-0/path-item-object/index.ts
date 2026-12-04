@@ -462,6 +462,26 @@ describe('dereference', function () {
             });
 
             specify(
+              'should resolve the references inside an entry fragment reached through two documents',
+              async function () {
+                const fixturePath = path.join(
+                  entryFixturePath,
+                  'internal-scope-entry-two-hop-back-reference',
+                );
+                const actual = await dereference(path.join(fixturePath, 'entry.json'), {
+                  parse: { mediaType: mediaTypes.latest('json') },
+                  dereference: { strategyOpts: { 'openapi-3-0': { internalScope: 'entry' } } },
+                });
+                const [api] = toValue(actual) as any[];
+
+                assert.deepEqual(
+                  api.paths['/pets'].get.responses['200'].content['application/json'].schema,
+                  { type: 'string' },
+                );
+              },
+            );
+
+            specify(
               'should keep the origin of a back reference reached through two documents',
               async function () {
                 const fixturePath = path.join(entryFixturePath, 'internal-scope-entry-two-hop');

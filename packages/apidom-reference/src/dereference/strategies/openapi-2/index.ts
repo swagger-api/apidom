@@ -20,7 +20,12 @@ export type {
 export type { default as File, FileOptions } from '../../../File.ts';
 export type { default as Reference, ReferenceOptions } from '../../../Reference.ts';
 export type { default as ReferenceSet, ReferenceSetOptions } from '../../../ReferenceSet.ts';
-export type { OpenAPI2DereferenceVisitorOptions, mutationReplacer } from './visitor.ts';
+export type {
+  OpenAPI2DereferenceVisitorOptions,
+  mutationReplacer,
+  FragmentTransformer,
+  FragmentTransformerInput,
+} from './visitor.ts';
 export type {
   ReferenceOptions as ApiDOMReferenceOptions,
   ReferenceBundleOptions as ApiDOMReferenceBundleOptions,
@@ -39,7 +44,6 @@ export type {
   BundleStrategyOptions,
 } from '../../../bundle/strategies/BundleStrategy.ts';
 export type { AncestorLineage } from '../../util.ts';
-export type { AsyncAPI2DereferenceVisitorOptions } from '../asyncapi-2/visitor.ts';
 
 // @ts-ignore
 const visitAsync = visit[Symbol.for('nodejs.util.promisify.custom')];

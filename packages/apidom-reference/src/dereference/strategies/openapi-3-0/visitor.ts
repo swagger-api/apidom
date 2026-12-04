@@ -4,6 +4,7 @@ import {
   isPrimitiveElement,
   isStringElement,
   isMemberElement,
+  isObjectElement,
   isElement,
   IdentityManager,
   visit,
@@ -101,6 +102,7 @@ export interface OpenAPI3_0DereferenceVisitorOptions {
   readonly errorPropagationCache?: Map<Element, unknown[]>;
   readonly pendingPropagations?: Array<{ referencingElement: Element; referencedElement: Element }>;
   readonly skippedReferences?: Set<Element>;
+  readonly skippedReferenceIds?: Map<string, Element>;
   readonly skipsExternalLocally?: boolean;
 }
 
@@ -137,6 +139,12 @@ class OpenAPI3_0DereferenceVisitor {
   protected readonly skippedReferences: Set<Element>;
 
   /**
+   * The `skippedReferences` by their identity, which a copy of one carries in its `meta`. Shared
+   * with nested visitors, so a copy made by `fragmentTransformer` stays unresolved as well.
+   */
+  protected readonly skippedReferenceIds: Map<string, Element>;
+
+  /**
    * Whether external resolution is disabled only for this nested visit (`skipNestedExternal`).
    */
   protected readonly skipsExternalLocally: boolean;
@@ -152,6 +160,7 @@ class OpenAPI3_0DereferenceVisitor {
     errorPropagationCache = new Map(),
     pendingPropagations = [],
     skippedReferences = new Set(),
+    skippedReferenceIds = new Map(),
     skipsExternalLocally = false,
   }: OpenAPI3_0DereferenceVisitorOptions) {
     this.indirections = indirections;
@@ -164,6 +173,7 @@ class OpenAPI3_0DereferenceVisitor {
     this.errorPropagationCache = errorPropagationCache;
     this.pendingPropagations = pendingPropagations;
     this.skippedReferences = skippedReferences;
+    this.skippedReferenceIds = skippedReferenceIds;
     this.skipsExternalLocally = skipsExternalLocally;
   }
 
@@ -175,10 +185,73 @@ class OpenAPI3_0DereferenceVisitor {
    */
   protected markSkipped(element: Element, isExternalReference: boolean): void {
     if (isExternalReference && this.skipsExternalLocally) return;
-    this.skippedReferences.add(element);
     if (this.reference !== this.reference.refSet?.rootRef && !element.meta.hasKey('ref-origin')) {
       element.setMetaProperty('ref-origin', this.reference.uri);
     }
+    this.addSkipped(element);
+  }
+
+  /**
+   * Records a reference left unresolved, under an identity kept in its `meta`, so that copies of
+   * it can be recognized.
+   */
+  protected addSkipped(element: Element): void {
+    this.skippedReferences.add(element);
+    if (!element.meta.hasKey('id')) {
+      element.setMetaProperty('id', toValue(identityManager.identify(element)));
+    }
+    this.skippedReferenceIds.set(toValue(element.meta.get('id')), element);
+  }
+
+  /**
+   * Marks as skipped the unchanged copies of skipped references inside a transformed fragment: a
+   * copy that keeps both the identity and the reference (`$ref`, `operationRef` or
+   * `externalValue`) of a skipped element. A reference the transformer replaced or changed is
+   * resolved as usual.
+   */
+  protected markSkippedCopies(transformed: Element): void {
+    if (this.skippedReferenceIds.size === 0) return;
+
+    const referenceKeys = ['$ref', 'operationRef', 'externalValue'];
+    const visited = new Set<Element>();
+    const walk = (element: unknown): void => {
+      if (!isElement(element) || visited.has(element)) return;
+      visited.add(element);
+
+      if (
+        isObjectElement(element) &&
+        !this.skippedReferences.has(element) &&
+        element.meta.hasKey('id')
+      ) {
+        const original = this.skippedReferenceIds.get(toValue(element.meta.get('id'))) as
+          | ObjectElement
+          | undefined;
+
+        if (
+          original !== undefined &&
+          referenceKeys.some((key) => isStringElement(element.get(key))) &&
+          referenceKeys.every((key) => toValue(element.get(key)) === toValue(original.get(key)))
+        ) {
+          const origin = original.meta.get('ref-origin');
+          if (origin !== undefined && !element.meta.hasKey('ref-origin')) {
+            element.setMetaProperty('ref-origin', toValue(origin));
+          }
+          this.skippedReferences.add(element);
+        }
+      }
+
+      const { content } = element as Element & { content: unknown };
+      if (Array.isArray(content)) {
+        content.forEach(walk);
+      } else if (isMemberElement(element)) {
+        walk(element.key);
+        walk(element.value);
+      } else {
+        walk(content);
+      }
+    };
+
+    walk(transformed);
   }
 
   /**
@@ -356,6 +429,23 @@ class OpenAPI3_0DereferenceVisitor {
   }
 
   /**
+   * Carries the skip state of a transformed fragment through its refraction, which creates new
+   * elements: the refracted root takes the state of the fragment, and its unchanged copies of
+   * skipped references, which keep their identity in `meta`, are marked as well.
+   */
+  protected markRefractedSkipped(fragment: Element, refracted: Element): void {
+    if (refracted === fragment) return;
+    if (this.skippedReferences.has(fragment) && !this.skippedReferences.has(refracted)) {
+      const origin = fragment.meta.get('ref-origin');
+      if (origin !== undefined && !refracted.meta.hasKey('ref-origin')) {
+        refracted.setMetaProperty('ref-origin', toValue(origin));
+      }
+      this.skippedReferences.add(refracted);
+    }
+    this.markSkippedCopies(refracted);
+  }
+
+  /**
    * Applies the optional `strategyOpts['openapi-3-0'].fragmentTransformer` to a referenced fragment.
    * The result is cached per referenced URI and element type, so every fragment is transformed
    * once, and repeated (including circular) references resolve to the same transformed element.
@@ -386,6 +476,10 @@ class OpenAPI3_0DereferenceVisitor {
       uri,
       referencedElementType,
     });
+    // copies of skipped references are recognized by identity: mark them before it is replaced
+    if (transformed !== fragment) {
+      this.markSkippedCopies(transformed);
+    }
     // a copy of the fragment carries its identity, which the caches keyed by identity would mix up
     if (
       transformed !== fragment &&
@@ -562,6 +656,7 @@ class OpenAPI3_0DereferenceVisitor {
     // a transformed fragment is a new element, which the traversal of its document never reaches
     const isTransformed = referencedElement !== fragment;
 
+    const unrefracted = referencedElement;
     /**
      * Applying semantics to a referenced element if semantics are missing.
      */
@@ -582,6 +677,9 @@ class OpenAPI3_0DereferenceVisitor {
         referencedElement = ElementClass.refract(referencedElement);
         this.refractCache.set(cacheKey, referencedElement);
       }
+    }
+    if (isTransformed) {
+      this.markRefractedSkipped(unrefracted, referencedElement);
     }
 
     // detect direct or circular reference
@@ -647,8 +745,12 @@ class OpenAPI3_0DereferenceVisitor {
      */
     const isNonEntryDocument = url.stripHash(reference.refSet!.rootRef!.uri) !== reference.uri;
     const shouldDetectCircular = ['error', 'replace'].includes(this.options.dereference.circular);
+    // with internalScope 'entry', a reference back into the entry document is internal, but its
+    // children must still be resolved against the entry document
+    const isCrossingDocument = url.stripHash(this.reference.uri) !== retrievalURI;
     if (
       (isExternalReference ||
+        isCrossingDocument ||
         isNonEntryDocument ||
         isTransformed ||
         isReferenceElement(referencedElement) ||
@@ -670,6 +772,7 @@ class OpenAPI3_0DereferenceVisitor {
         errorPropagationCache: this.errorPropagationCache,
         pendingPropagations: this.pendingPropagations,
         skippedReferences: this.skippedReferences,
+        skippedReferenceIds: this.skippedReferenceIds,
         skipsExternalLocally: this.nestedSkipsExternalLocally(referencingElement),
       });
       try {
@@ -716,7 +819,7 @@ class OpenAPI3_0DereferenceVisitor {
     if (this.skippedReferences.has(referencedElement)) {
       const origin = referencedElement.meta.get('ref-origin');
       if (origin !== undefined) mergedElement.setMetaProperty('ref-origin', toValue(origin));
-      this.skippedReferences.add(mergedElement);
+      this.addSkipped(mergedElement);
     }
 
     /**
@@ -825,6 +928,7 @@ class OpenAPI3_0DereferenceVisitor {
 
     const isTransformed = referencedElement !== fragment;
 
+    const unrefracted = referencedElement;
     /**
      * Applying semantics to a referenced element if semantics are missing.
      */
@@ -837,6 +941,9 @@ class OpenAPI3_0DereferenceVisitor {
         referencedElement = PathItemElement.refract(referencedElement);
         this.refractCache.set(cacheKey, referencedElement);
       }
+    }
+    if (isTransformed) {
+      this.markRefractedSkipped(unrefracted, referencedElement);
     }
 
     // detect direct or circular reference
@@ -929,6 +1036,7 @@ class OpenAPI3_0DereferenceVisitor {
         errorPropagationCache: this.errorPropagationCache,
         pendingPropagations: this.pendingPropagations,
         skippedReferences: this.skippedReferences,
+        skippedReferenceIds: this.skippedReferenceIds,
         skipsExternalLocally: this.nestedSkipsExternalLocally(referencingElement),
       });
       try {
@@ -999,7 +1107,7 @@ class OpenAPI3_0DereferenceVisitor {
       referencedElement.set('$ref', skippedTarget.get('$ref'));
       const origin = skippedTarget.meta.get('ref-origin');
       if (origin !== undefined) referencedElement.setMetaProperty('ref-origin', toValue(origin));
-      this.skippedReferences.add(referencedElement);
+      this.addSkipped(referencedElement);
     }
 
     /**

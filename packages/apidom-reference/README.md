@@ -1725,6 +1725,40 @@ Supported media types:
 ]
 ```
 
+Strategy options (passed via `dereference.strategyOpts['openapi-2']`):
+
+- `internalScope` (`'document'` | `'entry'`, default `'document'`) - determines which references count as internal
+  for the `resolve.internal` and `resolve.external` options. With `'document'`, a reference is internal when it points
+  into the document currently being traversed. With `'entry'`, only references pointing into the entry document are
+  internal, so references internal to external documents are treated as external. References left unresolved keep
+  their value as written in their own document, and, outside the entry document, name that document in their
+  `ref-origin` metadata. Applies to Reference Objects, JSON References (`$ref` in Schema Objects) and Path Item `$ref`s.
+- `fragmentTransformer` (`({ fragment, document, uri, referencedElementType }) => Element | Promise<Element>`) - called
+  for every referenced fragment (Reference Objects, JSON References and Path Item `$ref`s) before it is refracted and
+  transcluded. `fragment` is the referenced element as found in its document (references inside it may already be
+  resolved), `document` is that document's root element, `uri` is the resolved reference URI and
+  `referencedElementType` is the OpenAPI 2.0 element type the fragment is referenced as (e.g. `schema`, `parameter`,
+  `response`, `pathItem`). A generic element returned by the transformer is refracted as `referencedElementType`.
+  Return a new element instead of changing `fragment`, which belongs to a cached document. The result is cached per
+  reference URI and element type, so each fragment is transformed once, and the references inside it are resolved.
+- `circularReplacer` - see `dereference.circularReplacer`.
+
+```js
+import { dereference } from '@swagger-api/apidom-reference';
+
+await dereference('/home/user/swagger.json', {
+  parse: { mediaType: 'application/vnd.oai.openapi+json;version=2.0' },
+  resolve: { internal: false },
+  dereference: {
+    strategyOpts: {
+      'openapi-2': {
+        internalScope: 'entry',
+      },
+    },
+  },
+});
+```
+
 ##### [openapi-3-0](https://github.com/swagger-api/apidom/tree/main/packages/apidom-reference/src/dereference/strategies/openapi-3-0)
 
 Dereference strategy for dereferencing [OpenApi 3.0.x](https://github.com/OAI/OpenAPI-Specification/blob/main/versions/3.0.4.md) definitions.
@@ -2113,6 +2147,21 @@ await bundle('https://raw.githubusercontent.com/OAI/OpenAPI-Specification/main/e
 Bundle strategy determines how a document is bundled into a Compound Document. Depending on document `mediaType` option,
 every strategy differs significantly. `Bundle component` comes with the default bundle strategies listed below.
 
+##### [openapi-2](https://github.com/swagger-api/apidom/tree/main/packages/apidom-reference/src/bundle/strategies/openapi-2)
+
+Bundle strategy for bundling [OpenApi 2.0](https://github.com/OAI/OpenAPI-Specification/blob/main/versions/2.0.md) definitions.
+Like the `openapi-3-1` strategy, it returns the document unchanged.
+
+Supported media types:
+
+```js
+[
+  'application/vnd.oai.openapi;version=2.0',
+  'application/vnd.oai.openapi+json;version=2.0',
+  'application/vnd.oai.openapi+yaml;version=2.0'
+]
+```
+
 ##### [openapi-3-0](https://github.com/swagger-api/apidom/tree/main/packages/apidom-reference/src/bundle/strategies/openapi-3-0)
 
 Bundle strategy for bundling [OpenApi 3.0.4](https://spec.openapis.org/oas/v3.0.4.html) definitions.
@@ -2197,6 +2246,7 @@ returns `true` or until entire list of strategies is exhausted (throws error).
 
 ```js
 [
+  new OpenAPI2BundleStrategy(),
   new OpenAPI3_0BundleStrategy(),
   new OpenAPI3_1BundleStrategy(),
   new OpenAPI3_2BundleStrategy(),

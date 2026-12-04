@@ -1,0 +1,19 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "entry",
+    "version": "1.0.0"
+  },
+  "paths": {},
+  "definitions": {
+    "A": {
+      "$ref": "ext.json#/definitions/Outer"
+    },
+    "B": {
+      "$ref": "ext.json#/definitions/Outer/properties/inner"
+    },
+    "C": {
+      "type": "string"
+    }
+  }
+}

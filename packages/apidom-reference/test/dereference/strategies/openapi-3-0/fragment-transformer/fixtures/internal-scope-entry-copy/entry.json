@@ -15,6 +15,9 @@
       },
       "C": {
         "type": "string"
+      },
+      "D": {
+        "$ref": "ext.json#/components/schemas/Outer/properties/inner/properties/back"
       }
     }
   }

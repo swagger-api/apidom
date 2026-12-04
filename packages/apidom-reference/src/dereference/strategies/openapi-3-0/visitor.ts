@@ -459,6 +459,10 @@ class OpenAPI3_0DereferenceVisitor {
       uri,
       referencedElementType,
     });
+    // copies of skipped references are recognized by identity: mark them before it is replaced
+    if (transformed !== fragment) {
+      this.markSkippedCopies(transformed);
+    }
     // a copy of the fragment carries its identity, which the caches keyed by identity would mix up
     if (
       transformed !== fragment &&
@@ -468,9 +472,6 @@ class OpenAPI3_0DereferenceVisitor {
       transformed.setMetaProperty('id', identityManager.generateId());
     }
     transformed.id = identityManager.identify(transformed);
-    if (transformed !== fragment) {
-      this.markSkippedCopies(transformed);
-    }
     this.refractCache.set(cacheKey, transformed);
 
     return transformed;

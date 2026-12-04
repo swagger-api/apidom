@@ -237,6 +237,32 @@ describe('dereference', function () {
               assert.strictEqual(toValue(back.meta.get('ref-origin')), bFilePath);
             });
 
+            specify(
+              'should leave a copy of the skipped reference itself unresolved',
+              async function () {
+                const copyBack: FragmentTransformer = ({ fragment, uri }) =>
+                  uri.endsWith('#/components/schemas/Outer/properties/inner/properties/back')
+                    ? cloneDeep(fragment)
+                    : fragment;
+                const actual = await dereference(entryFilePath, {
+                  parse: { mediaType: mediaTypes.latest('json') },
+                  resolve: { internal: false },
+                  dereference: {
+                    strategyOpts: {
+                      'openapi-3-0': { internalScope: 'entry', fragmentTransformer: copyBack },
+                    },
+                  },
+                });
+                const schemas = (
+                  (actual.get(0) as ObjectElement).get('components') as ObjectElement
+                ).get('schemas') as ObjectElement;
+                const back = schemas.get('D');
+
+                assert.deepEqual(toValue(back), { $ref: '../../entry.json#/components/schemas/C' });
+                assert.strictEqual(toValue(back.meta.get('ref-origin')), bFilePath);
+              },
+            );
+
             specify('should resolve a reference the transformer replaced', async function () {
               const back = await dereferenceBack(
                 copyInner('deep/nested/b.json#/components/schemas/X/properties/back'),

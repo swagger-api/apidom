@@ -240,6 +240,32 @@ describe('dereference', function () {
               assert.strictEqual(toValue(back.meta.get('ref-origin')), bFilePath);
             });
 
+            specify(
+              'should leave a copy of the skipped reference itself unresolved',
+              async function () {
+                const copyBack: FragmentTransformer = ({ fragment, uri }) =>
+                  uri.endsWith('#/definitions/Outer/properties/inner/properties/back')
+                    ? cloneDeep(fragment)
+                    : fragment;
+                const actual = await dereference(entryFilePath, {
+                  parse: { mediaType: mediaTypes.latest('json') },
+                  resolve: { internal: false },
+                  dereference: {
+                    strategyOpts: {
+                      'openapi-2': { internalScope: 'entry', fragmentTransformer: copyBack },
+                    },
+                  },
+                });
+                const definitions = (actual.get(0) as ObjectElement).get(
+                  'definitions',
+                ) as ObjectElement;
+                const back = definitions.get('D');
+
+                assert.deepEqual(toValue(back), { $ref: '../../entry.json#/definitions/C' });
+                assert.strictEqual(toValue(back.meta.get('ref-origin')), bFilePath);
+              },
+            );
+
             specify('should resolve a reference the transformer replaced', async function () {
               const actual = await dereference(entryFilePath, {
                 parse: { mediaType: mediaTypes.latest('json') },

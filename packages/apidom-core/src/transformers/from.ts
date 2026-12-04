@@ -3,6 +3,7 @@ import { isPlainObject, isString } from 'ramda-adjunct';
 import { Element, Namespace as INamespace } from 'minim';
 
 import defaultNamespaceInstance from '../namespace.ts';
+import { parse } from './bigint-json.ts';
 
 /**
  * Transforms data to an Element from a particular namespace.
@@ -18,7 +19,7 @@ const fromFn = (data: any, namespace: INamespace = defaultNamespaceInstance): El
   if (isString(data)) {
     // JSON serialized refract
     try {
-      return namespace.fromRefract(JSON.parse(data));
+      return namespace.fromRefract(parse(data));
     } catch {
       // noop
     }

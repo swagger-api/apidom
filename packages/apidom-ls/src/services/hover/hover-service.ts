@@ -3,6 +3,7 @@ import { Hover } from 'vscode-languageserver-protocol';
 import {
   findAtOffset,
   toValue,
+  toJSON,
   ObjectElement,
   MemberElement,
   Element,
@@ -202,8 +203,8 @@ export class DefaultHoverService implements HoverService {
                 'hoverService - computeHover',
                 `mediaType: ${mediaType}`,
                 `textDocument.uri: ${textDocument.uri}`,
-                `node value: ${JSON.stringify(toValue(node))}`,
-                `parent value: ${JSON.stringify(toValue(node.parent.parent))}`,
+                `node value: ${toJSON(node)}`,
+                `parent value: ${toJSON(node.parent.parent)}`,
               );
               const dereferenced = await dereferenceApiDOM(node.parent.parent, {
                 parse: { mediaType, parserOpts: { sourceMap: true } },
@@ -219,7 +220,7 @@ export class DefaultHoverService implements HoverService {
                   'hoverService - computeHover',
                   `dereferenced value: ${toValue(dereferenced)}`,
                 );
-                const targetVal = JSON.stringify(toValue(dereferenced), null, 2);
+                const targetVal = toJSON(dereferenced, undefined, 2);
                 contents.push(`\n\n\n\n\`\`\`json\n${targetVal}\n\`\`\``);
               }
             } catch (e) {

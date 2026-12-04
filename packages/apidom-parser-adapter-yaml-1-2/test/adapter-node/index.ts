@@ -5,6 +5,7 @@ import { assert, expect } from 'chai';
 import { YamlTagError } from '@swagger-api/apidom-ast';
 import {
   toValue,
+  toJSON,
   isObjectElement,
   isParseResultElement,
   sexprs,
@@ -234,6 +235,41 @@ describe('adapter-node', function () {
     specify('should parse all space characters', async function () {
       const result = await adapter.parse('" "');
       assert.strictEqual(result.toValue()[0], ' ');
+    });
+  });
+
+  context('given integers outside the safe integer range', function () {
+    context('given direct syntactic analysis', function () {
+      specify('should preserve them exactly', async function () {
+        const yaml =
+          'max: 9223372036854775807\nmin: -9223372036854775808\nuint: 18446744073709551615\n';
+        const { result } = await adapter.parse(yaml);
+
+        assert.strictEqual(
+          toJSON(result!),
+          '{"max":9223372036854775807,"min":-9223372036854775808,"uint":18446744073709551615}',
+        );
+      });
+    });
+
+    context('given indirect syntactic analysis', function () {
+      specify('should preserve them exactly', async function () {
+        const yaml = 'max: &max 9223372036854775807\nmin: -9223372036854775808\n';
+        const { result } = await adapter.parse(yaml);
+
+        assert.strictEqual(
+          toJSON(result!),
+          '{"max":9223372036854775807,"min":-9223372036854775808}',
+        );
+      });
+    });
+
+    context('given explicit !!int tag', function () {
+      specify('should preserve them exactly', async function () {
+        const { result } = await adapter.parse('max: !!int 9223372036854775807');
+
+        assert.strictEqual(toJSON(result!), '{"max":9223372036854775807}');
+      });
     });
   });
 });

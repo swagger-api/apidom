@@ -86,7 +86,7 @@ declare module 'minim' {
   }
 
   export class NumberElement extends Element {
-    constructor(content?: number, meta?: Meta, attributes?: Attributes);
+    constructor(content?: number | bigint, meta?: Meta, attributes?: Attributes);
   }
 
   export class NullElement extends Element {}

@@ -1,0 +1,29 @@
+{
+  "swagger": "2.0",
+  "paths": {
+    "/pets": {
+      "$ref": "./a/a.json#/paths/~1pets"
+    }
+  },
+  "responses": {
+    "Pets": {
+      "description": "ok",
+      "schema": {
+        "$ref": "#/definitions/Name"
+      }
+    }
+  },
+  "definitions": {
+    "Pet": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/definitions/Name"
+        }
+      }
+    },
+    "Name": {
+      "type": "string"
+    }
+  }
+}

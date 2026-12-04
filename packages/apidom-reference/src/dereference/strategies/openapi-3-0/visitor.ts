@@ -429,6 +429,23 @@ class OpenAPI3_0DereferenceVisitor {
   }
 
   /**
+   * Carries the skip state of a transformed fragment through its refraction, which creates new
+   * elements: the refracted root takes the state of the fragment, and its unchanged copies of
+   * skipped references, which keep their identity in `meta`, are marked as well.
+   */
+  protected markRefractedSkipped(fragment: Element, refracted: Element): void {
+    if (refracted === fragment) return;
+    if (this.skippedReferences.has(fragment) && !this.skippedReferences.has(refracted)) {
+      const origin = fragment.meta.get('ref-origin');
+      if (origin !== undefined && !refracted.meta.hasKey('ref-origin')) {
+        refracted.setMetaProperty('ref-origin', toValue(origin));
+      }
+      this.skippedReferences.add(refracted);
+    }
+    this.markSkippedCopies(refracted);
+  }
+
+  /**
    * Applies the optional `strategyOpts['openapi-3-0'].fragmentTransformer` to a referenced fragment.
    * The result is cached per referenced URI and element type, so every fragment is transformed
    * once, and repeated (including circular) references resolve to the same transformed element.
@@ -639,6 +656,7 @@ class OpenAPI3_0DereferenceVisitor {
     // a transformed fragment is a new element, which the traversal of its document never reaches
     const isTransformed = referencedElement !== fragment;
 
+    const unrefracted = referencedElement;
     /**
      * Applying semantics to a referenced element if semantics are missing.
      */
@@ -659,6 +677,9 @@ class OpenAPI3_0DereferenceVisitor {
         referencedElement = ElementClass.refract(referencedElement);
         this.refractCache.set(cacheKey, referencedElement);
       }
+    }
+    if (isTransformed) {
+      this.markRefractedSkipped(unrefracted, referencedElement);
     }
 
     // detect direct or circular reference
@@ -724,8 +745,12 @@ class OpenAPI3_0DereferenceVisitor {
      */
     const isNonEntryDocument = url.stripHash(reference.refSet!.rootRef!.uri) !== reference.uri;
     const shouldDetectCircular = ['error', 'replace'].includes(this.options.dereference.circular);
+    // with internalScope 'entry', a reference back into the entry document is internal, but its
+    // children must still be resolved against the entry document
+    const isCrossingDocument = url.stripHash(this.reference.uri) !== retrievalURI;
     if (
       (isExternalReference ||
+        isCrossingDocument ||
         isNonEntryDocument ||
         isTransformed ||
         isReferenceElement(referencedElement) ||
@@ -903,6 +928,7 @@ class OpenAPI3_0DereferenceVisitor {
 
     const isTransformed = referencedElement !== fragment;
 
+    const unrefracted = referencedElement;
     /**
      * Applying semantics to a referenced element if semantics are missing.
      */
@@ -915,6 +941,9 @@ class OpenAPI3_0DereferenceVisitor {
         referencedElement = PathItemElement.refract(referencedElement);
         this.refractCache.set(cacheKey, referencedElement);
       }
+    }
+    if (isTransformed) {
+      this.markRefractedSkipped(unrefracted, referencedElement);
     }
 
     // detect direct or circular reference

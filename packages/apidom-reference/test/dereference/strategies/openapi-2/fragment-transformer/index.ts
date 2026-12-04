@@ -266,6 +266,47 @@ describe('dereference', function () {
               },
             );
 
+            specify(
+              'should leave copied references unresolved in a generic copy',
+              async function () {
+                // a generic copy, refracted again by the dereference, which keeps the metadata
+                const genericCopy =
+                  (...suffixes: string[]): FragmentTransformer =>
+                  ({ fragment, uri }) => {
+                    if (!suffixes.some((suffix) => uri.endsWith(suffix))) return fragment;
+                    const copy = cloneDeep(fragment);
+                    return new ObjectElement(copy.content as any, copy.meta);
+                  };
+                const actual = await dereference(entryFilePath, {
+                  parse: { mediaType: mediaTypes.latest('json') },
+                  resolve: { internal: false },
+                  dereference: {
+                    strategyOpts: {
+                      'openapi-2': {
+                        internalScope: 'entry',
+                        fragmentTransformer: genericCopy(
+                          '#/definitions/Outer/properties/inner',
+                          '#/definitions/Outer/properties/inner/properties/back',
+                        ),
+                      },
+                    },
+                  },
+                });
+                const definitions = (actual.get(0) as ObjectElement).get(
+                  'definitions',
+                ) as ObjectElement;
+                const copiedBack = (
+                  (definitions.get('B') as ObjectElement).get('properties') as ObjectElement
+                ).get('back');
+                const copiedRoot = definitions.get('D');
+
+                assert.deepEqual(toValue(copiedBack), { $ref: '../../entry.json#/definitions/C' });
+                assert.strictEqual(toValue(copiedBack.meta.get('ref-origin')), bFilePath);
+                assert.deepEqual(toValue(copiedRoot), { $ref: '../../entry.json#/definitions/C' });
+                assert.strictEqual(toValue(copiedRoot.meta.get('ref-origin')), bFilePath);
+              },
+            );
+
             specify('should resolve a reference the transformer replaced', async function () {
               const actual = await dereference(entryFilePath, {
                 parse: { mediaType: mediaTypes.latest('json') },

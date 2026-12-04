@@ -1,0 +1,31 @@
+{
+  "openapi": "3.0.4",
+  "info": {
+    "title": "entry",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/pets": {
+      "$ref": "./a/a.json#/paths/~1pets"
+    }
+  },
+  "components": {
+    "responses": {
+      "Pets": {
+        "description": "ok",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Name"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Name": {
+        "type": "string"
+      }
+    }
+  }
+}

@@ -15,10 +15,13 @@ Strategies:
 
 - `openapi-3-1-to-openapi-3-0-3`: OpenAPI 3.1.x to 3.0.3 (non-schema objects; schemas are left as they are).
 - `json-schema-2020-12-to-openapi-3-0`: an OpenAPI 3.0.x document whose schemas use JSON Schema 2020-12 (or Draft 6/7, 2019-09) into one whose schemas are valid OpenAPI 3.0 Schema Objects.
+- `json-schema-2020-12-to-openapi-2`: the same for an OpenAPI 2.0 document and OpenAPI 2.0 Schema Objects.
+
+Both JSON Schema strategies share one implementation (`strategies/json-schema-downgrade/`): the rules, reference handling, pre-pass, fragment transformer, post-pass and the strategy itself. A target profile (`defineProfile`) holds everything that differs per target: Schema Object fields, annotations, the nullable keyword, removed keywords, whether `anyOf`/`oneOf`/`not` exist, the reject-all, null-only, nullable and type-split forms, element classes and predicates, the schema-position finder and post-pass hooks. A rule change is made once, in the shared code, unless it is target-specific.
 
 ## Boundary
 
-- Depends on apidom-reference (loading, bundling, dereferencing), core, the OpenAPI 3.0/3.1 namespaces and the JSON Schema 2020-12 namespace. Nothing in the monorepo depends on the converter.
+- Depends on apidom-reference (loading, bundling, dereferencing), core, the OpenAPI 2.0/3.0/3.1 namespaces and the JSON Schema 2020-12 namespace. Nothing in the monorepo depends on the converter.
 - Strategy-specific logic stays in the strategy; generic reference handling (internal scope, fragment transformation, URL allow-lists) lives in apidom-reference as opt-in options.
 - Errors from any strategy reach the caller as `ConvertError` (original in `cause`). `convert(uri)` uses `uri` as `resolve.baseURI` unless the caller sets one.
 
@@ -58,3 +61,21 @@ Strategies:
 - `discriminator`s that rely on external schemas lose their meaning once those are inlined.
 - Relative non-fragment refs resolve against the retrieval URI, not `$id` (a warning is emitted when `$id` would resolve them differently).
 - Cross-file `$anchor`/`$id` refs and refs from external files back into keywords moved in the entry document fail the conversion.
+
+## `json-schema-2020-12-to-openapi-2`
+
+**Contract**
+
+- Same contract and pipeline as `json-schema-2020-12-to-openapi-3-0`, with apidom-reference's OpenAPI 2.0 dereference (`strategyOpts['openapi-2']`: `internalScope: 'entry'`, `fragmentTransformer`; 2.0 has no Examples or Links to skip). `swagger` is left as `"2.0"`.
+- Output schemas are valid against the official OpenAPI 2.0 schema (`_archive_/schemas/v2.0/schema.json`) and free of the Schema Object constructs ApiDOM's OpenAPI 2.0 lint reports as errors (a `type` list, the `"null"` type, tuple `items`, an array without `items`).
+- Only Schema Objects are converted: `definitions`, and the `schema` of body Parameters and Responses. Non-body Parameters, Headers and Items Objects are left as they are.
+- Only JSON Schema keywords are in scope; OpenAPI 3.x constructs in referenced content (an object `discriminator`, `nullable`, 3.x Parameters or Responses) get no special handling.
+
+**Decisions** (differences from the OpenAPI 3.0 target)
+
+- `type: [X, "null"]` becomes `type: X` + `x-nullable: true` with a `nullable-extension` warning; JSON Schema validators ignore `x-nullable`, so this is the one case where the output is stricter than the input (approved). Null-only becomes `{enum: [null], x-nullable: true}`; several non-null types move to `x-conversion-type`.
+- `anyOf`, `oneOf` and `not` move to `x-conversion-*`; `if`/`then`/`else` (as one group) and dependencies move instead of being folded.
+- Reject-all is `{allOf: [{type: "string"}, {type: "number"}]}` (no `not`).
+- Tuples move as in 3.0 although the official 2.0 schema allows Draft 4 tuple `items`: ApiDOM's 2.0 lint and common 2.0 tools don't. Converted arrays get `items: {}`.
+- `writeOnly` and `deprecated` are removed.
+

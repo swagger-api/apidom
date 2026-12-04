@@ -1,0 +1,16 @@
+swagger: '2.0'
+info:
+  title: objects
+  version: 1.0.0
+paths:
+  /items:
+    $ref: './objects.yaml#/paths/~1items'
+  /search:
+    get:
+      parameters:
+        - $ref: './objects.yaml#/parameters/body'
+      responses:
+        '200':
+          description: found
+          schema:
+            $ref: './objects.yaml#/responses/found/schema'

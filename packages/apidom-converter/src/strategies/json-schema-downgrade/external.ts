@@ -2,13 +2,11 @@ import {
   Element,
   ObjectElement,
   cloneDeep,
-  createNamespace,
   isBooleanElement,
   isObjectElement,
   isStringElement,
   toValue,
 } from '@swagger-api/apidom-core';
-import openApi3_0Namespace from '@swagger-api/apidom-ns-openapi-3-0';
 import { url } from '@swagger-api/apidom-reference';
 import type {
   FragmentTransformer,
@@ -23,19 +21,17 @@ import downgradeSchema, {
   needsDowngrade,
   rewriteIdentifierRefs,
   setStringValue,
-} from './downgrade/index.ts';
-import { elementAt, replaceAt } from './downgrade/document.ts';
-import { fragmentTokens } from './downgrade/refs.ts';
-import { forEachSchema } from './downgrade/walk.ts';
-import findSchemaPositions from './schema-positions.ts';
+} from './index.ts';
+import { elementAt, replaceAt } from './document.ts';
+import { fragmentTokens } from './refs.ts';
+import { forEachSchema } from './walk.ts';
 import { markFragmentSource, markPathItemFieldOrigins } from './post-pass.ts';
-import type { Warnings } from './downgrade/index.ts';
-
-const namespace = createNamespace(openApi3_0Namespace);
+import type { TargetProfile } from './profile.ts';
+import type { Warnings } from './warnings.ts';
 
 /**
- * Whether a document is not an OpenAPI 3.0 document: a JSON Schema document (root `$schema`) or
- * an OpenAPI 3.1+ document. Its schemas are converted even when they look valid, so that rules
+ * Whether a document's schemas are JSON Schema rather than OpenAPI 3.0 or 2.0 Schema Objects: a
+ * JSON Schema document (root `$schema`) or an OpenAPI 3.1+ document. Its schemas are converted even when they look valid, so that rules
  * such as the `$ref` sibling split apply.
  */
 const isForeignSchemaDocument = (document: Element): boolean => {
@@ -69,14 +65,22 @@ interface DocumentInfo {
  * The pointers of the schemas to index: the outermost schemas of an OpenAPI document, or the
  * whole document otherwise (a JSON Schema document, or a file of schemas).
  */
-const indexedSchemaPointers = (document: ObjectElement): string[][] | undefined =>
-  isStringElement(document.get('openapi')) ? findSchemaPositions(document) : undefined;
+const indexedSchemaPointers = (
+  document: ObjectElement,
+  profile: TargetProfile,
+): string[][] | undefined =>
+  isStringElement(document.get(profile.versionField))
+    ? profile.findSchemaPositions(document)
+    : undefined;
 
 /**
- * Creates the `fragmentTransformer` for apidom-reference's OpenAPI 3.0 dereference: every
- * external fragment is checked, converted to OpenAPI 3.0 and returned for inlining.
+ * Creates the `fragmentTransformer` for apidom-reference's OpenAPI dereference of the target:
+ * every external fragment is checked, converted to the target and returned for inlining.
  */
-const createFragmentTransformer = (annotations: Warnings['annotations']): FragmentTransformer => {
+const createFragmentTransformer = (
+  annotations: Warnings['annotations'],
+  profile: TargetProfile,
+): FragmentTransformer => {
   const documents = new WeakMap<Element, DocumentInfo>();
 
   const documentInfo = (document: ObjectElement, uri: string): DocumentInfo => {
@@ -84,7 +88,7 @@ const createFragmentTransformer = (annotations: Warnings['annotations']): Fragme
     if (info === undefined) {
       info = {
         uri,
-        index: buildIdentifierIndex(document, uri, indexedSchemaPointers(document)),
+        index: buildIdentifierIndex(document, uri, indexedSchemaPointers(document, profile)),
       };
       documents.set(document, info);
     }
@@ -114,8 +118,8 @@ const createFragmentTransformer = (annotations: Warnings['annotations']): Fragme
      */
     const processSchema = (schema: Element, tokens: readonly string[]): Element => {
       const baseURI = baseURIAt(document, documentURI, tokens);
-      if (foreign || needsDowngrade(schema)) {
-        const downgraded = downgradeSchema(schema, warnings, {
+      if (foreign || needsDowngrade(schema, profile)) {
+        const downgraded = downgradeSchema(schema, warnings, profile, {
           documentURI,
           baseURI,
           index: info.index,
@@ -140,14 +144,13 @@ const createFragmentTransformer = (annotations: Warnings['annotations']): Fragme
       // a Reference Object to another fragment: the dereference follows it
       converted = fragment;
     } else {
-      const ElementClass = namespace.getElementClass(referencedElementType);
-      converted = ElementClass.refract(fragment);
-      findSchemaPositions(converted).forEach((tokens) => {
+      converted = profile.refract(referencedElementType, fragment);
+      profile.findSchemaPositions(converted).forEach((tokens) => {
         const schema = elementAt(converted, tokens)!;
         const processed = processSchema(schema, [...fragmentPointer, ...tokens]);
         if (processed !== schema) replaceAt(converted, tokens, processed);
       });
-      markPathItemFieldOrigins(converted, documentURI);
+      markPathItemFieldOrigins(converted, documentURI, profile);
     }
     markFragmentSource(converted, documentURI);
 

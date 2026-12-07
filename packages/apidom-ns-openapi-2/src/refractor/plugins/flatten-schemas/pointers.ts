@@ -108,7 +108,6 @@ export interface ReferenceTracker {
 export const trackReferences = (
   root: Element,
   isReference: (element: Element) => boolean,
-  isDiscriminator: (element: Element) => boolean,
 ): ReferenceTracker => {
   const tracked: TrackedReference[] = [];
   const replacements = new Map<Element, Token[]>();
@@ -131,15 +130,6 @@ export const trackReferences = (
     if (isObjectElement(element)) {
       if (isReference(element)) {
         track(element, '$ref', element.get('$ref'));
-      }
-      if (isDiscriminator(element)) {
-        const mapping = element.get('mapping');
-        if (isObjectElement(mapping)) {
-          mapping.content.forEach((member) => {
-            if (!isMemberElement(member)) return;
-            track(mapping, toValue(member.key) as string, member.value as Element);
-          });
-        }
       }
       element.content.forEach((member) => {
         if (isMemberElement(member) && member.value !== undefined) {

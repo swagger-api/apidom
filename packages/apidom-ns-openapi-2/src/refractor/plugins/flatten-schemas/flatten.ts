@@ -129,7 +129,6 @@ const flattenSchemas = (
       isReferenceElement(element) ||
       isJSONReferenceElement(element) ||
       (isPathItemElement(element) && (element as ObjectElement).hasKey('$ref')),
-    () => false, // OpenAPI 2.0 discriminators hold a property name, not references
   );
   let definitions = getObject(swaggerElement, 'definitions');
 

@@ -1,10 +1,4 @@
-import {
-  ArrayElement,
-  Element,
-  cloneDeep,
-  ObjectElement,
-  isObjectElement,
-} from '@swagger-api/apidom-core';
+import { ArrayElement, Element, cloneDeep, ObjectElement } from '@swagger-api/apidom-core';
 import {
   ComponentsSchemasElement,
   flattenSchemas,
@@ -19,7 +13,12 @@ import type {
 import OpenApi3_1Element from '../../elements/OpenApi3-1.ts';
 import ComponentsElement from '../../elements/Components.ts';
 import SchemaElement from '../../elements/Schema.ts';
-import { isPathItemElement, isReferenceElement, isSchemaElement } from '../../predicates.ts';
+import {
+  isOperationElement,
+  isPathItemElement,
+  isReferenceElement,
+  isSchemaElement,
+} from '../../predicates.ts';
 
 /**
  * @public
@@ -42,7 +41,7 @@ const adapter: FlattenSchemasAdapter = {
   createComponents: () => new ComponentsElement(),
   createComponentsSchemas: () => new ComponentsSchemasElement(),
   operations: (pathItem: ObjectElement) =>
-    flattenSchemasOperationFields.map((field) => pathItem.get(field)).filter(isObjectElement),
+    flattenSchemasOperationFields.map((field) => pathItem.get(field)).filter(isOperationElement),
   isReference: (element: Element) =>
     isReferenceElement(element) ||
     ((isPathItemElement(element) || isSchemaElement(element)) && hasRef(element)),

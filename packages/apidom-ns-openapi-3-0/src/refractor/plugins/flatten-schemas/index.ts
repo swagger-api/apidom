@@ -1,4 +1,4 @@
-import { Element, ObjectElement, isObjectElement } from '@swagger-api/apidom-core';
+import { Element, ObjectElement } from '@swagger-api/apidom-core';
 
 import OpenApi3_0Element from '../../../elements/OpenApi3-0.ts';
 import ComponentsElement from '../../../elements/Components.ts';
@@ -6,6 +6,7 @@ import ReferenceElement from '../../../elements/Reference.ts';
 import ComponentsSchemasElement from '../../../elements/nces/ComponentsSchemas.ts';
 import {
   isDiscriminatorElement,
+  isOperationElement,
   isPathItemElement,
   isReferenceElement,
   isSchemaElement,
@@ -30,7 +31,7 @@ const adapter: FlattenSchemasAdapter = {
   createComponents: () => new ComponentsElement(),
   createComponentsSchemas: () => new ComponentsSchemasElement(),
   operations: (pathItem: ObjectElement) =>
-    operationFields.map((field) => pathItem.get(field)).filter(isObjectElement),
+    operationFields.map((field) => pathItem.get(field)).filter(isOperationElement),
   isReference: (element: Element) =>
     isReferenceElement(element) ||
     (isPathItemElement(element) && (element as ObjectElement).hasKey('$ref')),

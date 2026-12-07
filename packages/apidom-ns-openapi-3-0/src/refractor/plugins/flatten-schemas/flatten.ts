@@ -79,6 +79,16 @@ const COMPONENTS_SCHEMAS = ['components', 'schemas'];
 
 type Schema = ObjectElement;
 
+interface Slot {
+  readonly holder: Element;
+  readonly key: string | number;
+  readonly scope: Element | undefined;
+  /** How many of the segments lead to the scope. */
+  readonly scopeDepth: number;
+  readonly segments: string[];
+  readonly back: boolean;
+}
+
 const get = (element: Element | undefined, key: string): Element | undefined =>
   isObjectElement(element) ? element.get(key) : undefined;
 
@@ -211,11 +221,12 @@ const flattenSchemas = (
   const uniqueName = (key: string) => {
     const base = key.replace(/[^a-z_.A-Z0-9 ]/g, '');
     let count = 0;
-    for (;;) {
-      const name = count > 0 ? `${base}_${count}` : base;
-      if (schemas === undefined || !schemas.hasKey(name)) return name;
+    let name = base;
+    while (schemas?.hasKey(name)) {
       count += 1;
+      name = `${base}_${count}`;
     }
+    return name;
   };
 
   const resolveModelName = (schema: Schema, key: string) =>
@@ -614,15 +625,6 @@ const flattenSchemas = (
     find(openApiElement, []);
     if (targets.length === 0) return false;
 
-    interface Slot {
-      readonly holder: Element;
-      readonly key: string | number;
-      readonly scope: Element | undefined;
-      /** How many of the segments lead to the scope. */
-      readonly scopeDepth: number;
-      readonly segments: string[];
-      readonly back: boolean;
-    }
     const slots = new Map<Element, Slot[]>(targets.map((target) => [target, []]));
     const visited = new Set<Element>();
     const collect = (
@@ -657,9 +659,9 @@ const flattenSchemas = (
     slots.forEach((list, target) => {
       if (list.length === 0) return;
       const component = entries(schemas).find(([, value]) => isSame(value!, target));
-      let name = extracted.get(target as Schema) ?? component?.[0];
-      const moves = name === undefined;
-      if (name === undefined && list[0].scope !== undefined) {
+      const existing = extracted.get(target as Schema) ?? component?.[0];
+      const moves = existing === undefined;
+      if (moves && list[0].scope !== undefined) {
         // what is inside a resource of its own can't be reached from components, so it stays
         // where it is, and the ways back to it inside the same resource are relative to it
         const [first] = list;
@@ -677,17 +679,14 @@ const flattenSchemas = (
         });
         return;
       }
-      if (name === undefined) {
-        name = store(
-          resolveModelName(target as Schema, cycleName(list[0].segments)),
-          target as Schema,
-        );
-      }
+      const name =
+        existing ??
+        store(resolveModelName(target as Schema, cycleName(list[0].segments)), target as Schema);
 
       list.forEach((slot) => {
         if (!moves && !slot.back) return;
         let reference: ObjectElement;
-        if (slot.scope === undefined) reference = makeRef(name!);
+        if (slot.scope === undefined) reference = makeRef(name);
         else if (isSame(slot.scope, target)) {
           reference = adapter.createSchemaReference('#', slot.scope);
         } else return;

@@ -42,6 +42,13 @@ const operationFields = ['get', 'put', 'head', 'post', 'delete', 'patch', 'optio
 
 type Schema = ObjectElement;
 
+interface Slot {
+  readonly holder: Element;
+  readonly key: string | number;
+  readonly segments: string[];
+  readonly back: boolean;
+}
+
 const get = (element: Element | undefined, key: string): Element | undefined =>
   isObjectElement(element) ? element.get(key) : undefined;
 
@@ -131,11 +138,12 @@ const flattenSchemas = (
   const uniqueName = (key: string) => {
     const base = key.replace(/[^a-z_.A-Z0-9 ]/g, '');
     let count = 0;
-    for (;;) {
-      const name = count > 0 ? `${base}_${count}` : base;
-      if (definitions === undefined || !definitions.hasKey(name)) return name;
+    let name = base;
+    while (definitions?.hasKey(name)) {
       count += 1;
+      name = `${base}_${count}`;
     }
+    return name;
   };
 
   /** Adds an extracted schema to `definitions` and returns the name it is stored under. */
@@ -399,12 +407,6 @@ const flattenSchemas = (
     find(swaggerElement, []);
     if (targets.length === 0) return false;
 
-    interface Slot {
-      readonly holder: Element;
-      readonly key: string | number;
-      readonly segments: string[];
-      readonly back: boolean;
-    }
     const slots = new Map<Element, Slot[]>(targets.map((target) => [target, []]));
     const visited = new Set<Element>();
     const collect = (
@@ -431,18 +433,15 @@ const flattenSchemas = (
     slots.forEach((list, target) => {
       if (list.length === 0) return;
       const definition = entries(definitions).find(([, value]) => isSame(value!, target));
-      let name = extracted.get(target as Schema) ?? definition?.[0];
-      const moves = name === undefined;
-      if (name === undefined) {
-        name = store(
-          resolveModelName(target as Schema, cycleName(list[0].segments)),
-          target as Schema,
-        );
-      }
+      const existing = extracted.get(target as Schema) ?? definition?.[0];
+      const moves = existing === undefined;
+      const name =
+        existing ??
+        store(resolveModelName(target as Schema, cycleName(list[0].segments)), target as Schema);
 
       list.forEach((slot) => {
         if (!moves && !slot.back) return;
-        (slot.holder as ObjectElement).set(slot.key as string, makeRef(name!));
+        (slot.holder as ObjectElement).set(slot.key as string, makeRef(name));
         changed = true;
       });
     });

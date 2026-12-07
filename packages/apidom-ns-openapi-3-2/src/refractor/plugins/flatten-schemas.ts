@@ -20,7 +20,12 @@ import type {
 import OpenApi3_2Element from '../../elements/OpenApi3-2.ts';
 import ComponentsElement from '../../elements/Components.ts';
 import SchemaElement from '../../elements/Schema.ts';
-import { isPathItemElement, isReferenceElement, isSchemaElement } from '../../predicates.ts';
+import {
+  isOperationElement,
+  isPathItemElement,
+  isReferenceElement,
+  isSchemaElement,
+} from '../../predicates.ts';
 
 /**
  * @public
@@ -49,7 +54,7 @@ const adapter: FlattenSchemasAdapter = {
       ...(isObjectElement(additionalOperations)
         ? additionalOperations.content.map((member) => (member as MemberElement).value)
         : []),
-    ].filter(isObjectElement);
+    ].filter(isOperationElement);
   },
   isReference: (element: Element) =>
     isReferenceElement(element) ||

@@ -7,6 +7,7 @@ import {
   isStringElement,
   toValue,
 } from '@swagger-api/apidom-core';
+import { compile, parse, URIFragmentIdentifier } from '@swagger-api/apidom-json-pointer/modern';
 
 /**
  * Keeps internal references pointing at the right element after schemas have been moved.
@@ -32,31 +33,16 @@ interface TrackedReference {
   readonly steps: PointerStep[];
 }
 
-const escapeToken = (token: Token) => token.replace(/~/g, '~0').replace(/\//g, '~1');
-
-const unescapeToken = (token: Token) => token.replace(/~1/g, '/').replace(/~0/g, '~');
-
-const safeDecode = (value: string): string | undefined => {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return undefined;
-  }
-};
-
 /**
  * Encodes JSON Pointer tokens into a URI fragment, keeping the characters a fragment allows.
  */
-export const toFragment = (tokens: Token[]): string =>
-  `#${tokens.map((token) => `/${encodeURI(escapeToken(token)).replace(/#/g, '%23')}`).join('')}`;
+export const toFragment = (tokens: Token[]): string => URIFragmentIdentifier.to(compile(tokens));
 
 const parseFragment = ($ref: string): Token[] | undefined => {
   if (!$ref.startsWith('#')) return undefined;
-  const pointer = safeDecode($ref.slice(1));
-  if (pointer === undefined) return undefined;
-  if (pointer === '') return [];
-  if (!pointer.startsWith('/')) return undefined; // anchors and other non-pointer fragments
-  return pointer.slice(1).split('/').map(unescapeToken);
+  // anchors and other non-pointer fragments do not parse
+  const { result, tree } = parse(URIFragmentIdentifier.from($ref));
+  return result.success ? (tree as Token[]) : undefined;
 };
 
 const child = (element: Element, token: Token): Element | undefined => {

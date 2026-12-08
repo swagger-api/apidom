@@ -17,7 +17,7 @@ import openApi3_0Namespace, {
 import { defineProfile } from '../json-schema-downgrade/profile.ts';
 import { TYPE_SPECIFIC_KEYWORDS } from '../json-schema-downgrade/keywords.ts';
 import { addKeyword } from '../json-schema-downgrade/value-rules.ts';
-import findSchemaPositions from './schema-positions.ts';
+import findSchemaPositions from '../json-schema-downgrade/schema-positions-openapi-3-0.ts';
 import { checkDiscriminator, rebaseOpenAPI30URIs, setOpenAPIVersion } from './post-pass.ts';
 
 const namespace = createNamespace(openApi3_0Namespace);
@@ -114,7 +114,6 @@ const splitTypes = (schema: ObjectElement, types: string[], nullable: boolean): 
  */
 const openAPI30Profile = defineProfile({
   name: 'OpenAPI 3.0',
-  versionField: 'openapi',
   schemaFields: new Set(SCHEMA_FIELDS),
   annotationKeywords: new Set(ANNOTATION_KEYWORDS),
   nullableKeyword: 'nullable',

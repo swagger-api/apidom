@@ -167,6 +167,26 @@ describe('converter', function () {
         });
       });
 
+      context(
+        'given an $anchor repeated in a Link requestBody of an external OpenAPI 3.1 document',
+        function () {
+          specify('should resolve the $ref to the schema, not to the data', async function () {
+            const parseResult = await convertFixture(
+              path.join('openapi-3-1-external', 'entry.json'),
+            );
+            const api = toValue(parseResult.api) as any;
+
+            assert.deepEqual(api.definitions.Owner, {
+              type: 'object',
+              properties: {
+                pet: { type: 'object', properties: { name: { type: 'string' } } },
+              },
+            });
+            assert.deepEqual(codes(parseResult), ['dropped-keyword']);
+          });
+        },
+      );
+
       context('given an internal reference that does not resolve', function () {
         specify('should report it', async function () {
           const parseResult = await convertFixture('unresolved.json');

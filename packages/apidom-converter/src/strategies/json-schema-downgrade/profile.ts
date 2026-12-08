@@ -39,8 +39,6 @@ export interface DiscriminatorContext {
 export interface TargetProfileDefinition {
   /** Name used in warning messages, e.g. `OpenAPI 3.0`. */
   readonly name: string;
-  /** The root field that marks a document of the target's specification (`openapi`, `swagger`). */
-  readonly versionField: string;
   /** The fields of the target's Schema Object (and `$ref`); any other field that is not `x-` is unknown. */
   readonly schemaFields: ReadonlySet<string>;
   /** Annotations and target keywords that stay on a schema when its `$ref` moves into `allOf`. */

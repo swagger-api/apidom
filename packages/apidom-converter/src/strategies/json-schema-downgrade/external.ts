@@ -26,6 +26,8 @@ import { elementAt, replaceAt } from './document.ts';
 import { fragmentTokens } from './refs.ts';
 import { forEachSchema } from './walk.ts';
 import { markFragmentSource, markPathItemFieldOrigins } from './post-pass.ts';
+import findOpenAPI30SchemaPositions from './schema-positions-openapi-3-0.ts';
+import findOpenAPI2SchemaPositions from './schema-positions-openapi-2.ts';
 import type { TargetProfile } from './profile.ts';
 import type { Warnings } from './warnings.ts';
 
@@ -62,16 +64,16 @@ interface DocumentInfo {
 }
 
 /**
- * The pointers of the schemas to index: the outermost schemas of an OpenAPI document, or the
- * whole document otherwise (a JSON Schema document, or a file of schemas).
+ * The pointers of the schemas to index: the outermost schemas of an OpenAPI document of any
+ * version, whatever the target, or the whole document otherwise (a JSON Schema document, or a file
+ * of schemas). Fields of an OpenAPI document that hold data, such as a Link's `requestBody`, are
+ * not indexed, so an `$anchor` or `$id` in them can't take the place of a schema's.
  */
-const indexedSchemaPointers = (
-  document: ObjectElement,
-  profile: TargetProfile,
-): string[][] | undefined =>
-  isStringElement(document.get(profile.versionField))
-    ? profile.findSchemaPositions(document)
-    : undefined;
+const indexedSchemaPointers = (document: ObjectElement): string[][] | undefined => {
+  if (isStringElement(document.get('openapi'))) return findOpenAPI30SchemaPositions(document);
+  if (isStringElement(document.get('swagger'))) return findOpenAPI2SchemaPositions(document);
+  return undefined;
+};
 
 /**
  * Creates the `fragmentTransformer` for apidom-reference's OpenAPI dereference of the target:
@@ -88,7 +90,7 @@ const createFragmentTransformer = (
     if (info === undefined) {
       info = {
         uri,
-        index: buildIdentifierIndex(document, uri, indexedSchemaPointers(document, profile)),
+        index: buildIdentifierIndex(document, uri, indexedSchemaPointers(document)),
       };
       documents.set(document, info);
     }

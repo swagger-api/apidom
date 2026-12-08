@@ -17,7 +17,7 @@ import openApi2Namespace, {
 import { defineProfile } from '../json-schema-downgrade/profile.ts';
 import { appendAllOf } from '../json-schema-downgrade/value-rules.ts';
 import { stashKey, stashKeyword } from '../json-schema-downgrade/walk.ts';
-import findSchemaPositions from './schema-positions.ts';
+import findSchemaPositions from '../json-schema-downgrade/schema-positions-openapi-2.ts';
 
 const namespace = createNamespace(openApi2Namespace);
 
@@ -84,7 +84,6 @@ const SCHEMA_FIELDS = [
  */
 const openAPI2Profile = defineProfile({
   name: 'OpenAPI 2.0',
-  versionField: 'swagger',
   schemaFields: new Set(SCHEMA_FIELDS),
   annotationKeywords: new Set(ANNOTATION_KEYWORDS),
   nullableKeyword: NULLABLE,

@@ -51,6 +51,11 @@ describe('converter', function () {
           assert.isTrue(detect({ type: ['string', 'null'] }));
           assert.isTrue(detect({ type: 'null' }));
         });
+
+        specify('should detect arrays without items', function () {
+          assert.isTrue(detect({ type: 'array' }));
+          assert.isTrue(detect({ properties: { tags: { type: 'array' } } }));
+        });
       });
 
       context('value rules', function () {

@@ -140,6 +140,24 @@ describe('converter', function () {
         });
       });
 
+      context('given array schemas without items', function () {
+        specify('should add items to every array', async function () {
+          const parseResult = await convertFixture('array-items.json');
+          const api = toValue(parseResult.api) as any;
+
+          assert.deepEqual(api.definitions, {
+            Plain: { type: 'array', items: {} },
+            Nested: { type: 'object', properties: { tags: { type: 'array', items: {} } } },
+            Typed: { type: 'array', items: { type: 'string' } },
+          });
+          assert.deepEqual(api.paths['/tags'].get.responses['200'].schema, {
+            type: 'array',
+            items: {},
+          });
+          assert.deepEqual(codes(parseResult), []);
+        });
+      });
+
       context('given boolean schemas in schema fields', function () {
         specify('should convert them to Schema Objects', async function () {
           const api = toValue((await convertFixture('boolean-slots.json')).api) as any;

@@ -76,6 +76,6 @@ Both JSON Schema strategies share one implementation (`strategies/json-schema-do
 - `type: [X, "null"]` becomes `type: X` + `x-nullable: true` with a `nullable-extension` warning; JSON Schema validators ignore `x-nullable`, so this is the one case where the output is stricter than the input (approved). Null-only becomes `{enum: [null], x-nullable: true}`; several non-null types move to `x-conversion-type`.
 - `anyOf`, `oneOf` and `not` move to `x-conversion-*`; `if`/`then`/`else` (as one group) and dependencies move instead of being folded.
 - Reject-all is `{allOf: [{type: "string"}, {type: "number"}]}` (no `not`).
-- Tuples move as in 3.0 although the official 2.0 schema allows Draft 4 tuple `items`: ApiDOM's 2.0 lint and common 2.0 tools don't. Converted arrays get `items: {}`.
+- Tuples move as in 3.0 although the official 2.0 schema allows Draft 4 tuple `items`: ApiDOM's 2.0 lint and common 2.0 tools don't. Arrays without `items` get `items: {}`.
 - `writeOnly` and `deprecated` are removed.
 

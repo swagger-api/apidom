@@ -39,6 +39,8 @@ const isOwnConstructInvalid = (schema: ObjectElement, profile: TargetProfile): b
   if (isNumberElement(exclusiveMinimum) || isNumberElement(exclusiveMaximum)) return true;
 
   if (isArrayElement(schema.get('items'))) return true;
+  // OpenAPI 3.0 requires `items` for arrays, and ApiDOM's OpenAPI 2.0 lint reports a missing one
+  if (isStringElement(type) && toValue(type) === 'array' && !schema.hasKey('items')) return true;
 
   const required = schema.get('required');
   if (isArrayElement(required) && required.length === 0) return true;

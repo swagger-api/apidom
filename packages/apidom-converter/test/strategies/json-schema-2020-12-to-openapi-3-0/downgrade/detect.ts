@@ -61,6 +61,8 @@ describe('converter', function () {
             ['empty required', { required: [] }],
             ['empty enum', { enum: [] }],
             ['tuple items', { items: [{ type: 'string' }] }],
+            ['array without items', { type: 'array' }],
+            ['nested array without items', { properties: { tags: { type: 'array' } } }],
             ['$ref to an $anchor', { $ref: '#user-profile' }],
             ['$ref with validation siblings', { $ref: '#/a', minProperties: 1 }],
             ['$ref with a type sibling', { $ref: '#/a', type: 'object', description: 'd' }],

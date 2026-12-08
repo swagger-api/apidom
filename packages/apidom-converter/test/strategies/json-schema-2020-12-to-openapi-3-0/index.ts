@@ -104,7 +104,7 @@ describe('converter', function () {
       });
 
       context('given array schemas without items', function () {
-        specify('should add items to the arrays it converts', async function () {
+        specify('should add items to every array', async function () {
           const result: any = await convertFixture('array-items.json');
           const { schemas } = toValue(result.api).components;
 
@@ -118,7 +118,7 @@ describe('converter', function () {
             nullable: true,
             items: {},
           });
-          assert.deepEqual(schemas.Plain, { type: 'array' });
+          assert.deepEqual(schemas.Plain, { type: 'array', items: {} });
         });
       });
 

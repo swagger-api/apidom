@@ -405,6 +405,22 @@ describe('converter', function () {
           });
         });
 
+        context('given a discriminator next to a $ref', function () {
+          specify('should move the validation siblings into allOf', function () {
+            assert.deepEqual(
+              downgrade({
+                $ref: '#/components/schemas/Base',
+                discriminator: { propertyName: 'kind' },
+                required: ['kind'],
+              }).output,
+              {
+                discriminator: { propertyName: 'kind' },
+                allOf: [{ required: ['kind'] }, { $ref: '#/components/schemas/Base' }],
+              },
+            );
+          });
+        });
+
         context('given a relative ref to another document under an $id', function () {
           const convertWithWarnings = (document: Record<string, unknown>, tokens: string[]) => {
             const documentElement = new ObjectElement(document);

@@ -1,0 +1,16 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$defs:
+  Pet:
+    type: object
+    required: [id]
+    properties:
+      id:
+        type: integer
+        exclusiveMinimum: 0
+      tag:
+        $ref: '#/$defs/Tag'
+      owner:
+        $ref: './entry.yaml#/definitions/Plain'
+  Tag:
+    type: [string, 'null']
+    examples: [dog]

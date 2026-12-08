@@ -120,6 +120,7 @@ const openAPI30Profile = defineProfile({
   nullableKeyword: 'nullable',
   droppedKeywords: [],
   hasApplicators: true,
+  keepRefSiblingsWithDiscriminator: false,
   // keeps an existing `not`
   rejectAll: (schema) => addKeyword(schema, 'not', new ObjectElement({})),
   // Ajv rejects `nullable` without `type`, hence the `string` type

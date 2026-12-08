@@ -17,6 +17,7 @@ import {
 import { url } from '@swagger-api/apidom-reference';
 
 import { SCHEMA_MAP_KEYWORDS, isExtensionKeyword } from './keywords.ts';
+import { appendAllOf } from './value-rules.ts';
 import { subschemaPositions } from './walk.ts';
 import type { TargetProfile } from './profile.ts';
 import type { Warnings } from './warnings.ts';
@@ -331,11 +332,22 @@ export const rewriteIdentifierRefs = (
  * Moves a `$ref` that has siblings into `allOf`, so the siblings keep applying in the target
  * (where siblings of `$ref` are ignored, and dropped when the reference is inlined). Validation
  * keywords move with it into `allOf`; annotations and extensions stay on the schema, except the
- * target's nullable keyword, which only has an effect next to `type` and moves with it.
+ * target's nullable keyword, which only has an effect next to `type` and moves with it. When the
+ * target asks for it, a schema with `discriminator` keeps all its keywords and only the `$ref`
+ * moves into `allOf`.
  */
 export const splitRefSiblings = (schema: ObjectElement, profile: TargetProfile): void => {
   const ref = schema.get('$ref');
   if (!isStringElement(ref) || schema.length === 1) return;
+
+  if (profile.keepRefSiblingsWithDiscriminator && schema.hasKey('discriminator')) {
+    const refSchema = new ObjectElement();
+    refSchema.set('$ref', ref);
+    schema.remove('$ref');
+    appendAllOf(schema, refSchema);
+    schema.setMetaProperty(REF_SPLIT_META, true);
+    return;
+  }
 
   const validationKeys = schema
     .keys()

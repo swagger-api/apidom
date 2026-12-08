@@ -90,6 +90,7 @@ const openAPI2Profile = defineProfile({
   nullableKeyword: NULLABLE,
   droppedKeywords: ['writeOnly', 'deprecated'],
   hasApplicators: false,
+  keepRefSiblingsWithDiscriminator: true,
   // without `not`: no value is both a string and a number
   rejectAll: (schema) =>
     appendAllOf(

@@ -213,6 +213,9 @@ OpenAPI 2.0 has fewer Schema Object keywords than OpenAPI 3.0, so these rules di
   `{ "allOf": [{ "type": "string" }, { "type": "number" }] }`.
 - Tuples (`prefixItems`, Draft 4 `items` arrays) are moved as in OpenAPI 3.0, and converted array schemas get
   `items: {}`. `writeOnly` and `deprecated` are removed.
+- A schema with `discriminator` keeps the keywords next to its `$ref`, and only the `$ref` moves into `allOf`:
+  OpenAPI 2.0 requires the discriminator property to be defined and required in the schema that has the
+  `discriminator`.
 
 ## Warnings
 

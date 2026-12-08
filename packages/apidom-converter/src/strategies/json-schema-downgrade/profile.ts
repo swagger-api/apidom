@@ -54,6 +54,12 @@ export interface TargetProfileDefinition {
    * `x-conversion-*`, and so do conditionals and dependencies instead of being folded into them.
    */
   readonly hasApplicators: boolean;
+  /**
+   * Whether a schema with `discriminator` keeps its validation keywords when its `$ref` moves into
+   * `allOf`. OpenAPI 2.0 requires the discriminator property to be defined and required in the
+   * schema that has the `discriminator`, not in one of its `allOf` items.
+   */
+  readonly keepRefSiblingsWithDiscriminator: boolean;
   /** Makes a schema accept no value, keeping its other keywords. */
   readonly rejectAll: (schema: ObjectElement) => void;
   /** Gives a schema without `type` the form that accepts only `null`. */

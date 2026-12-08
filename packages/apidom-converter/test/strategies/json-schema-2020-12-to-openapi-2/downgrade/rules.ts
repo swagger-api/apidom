@@ -237,6 +237,24 @@ describe('converter', function () {
           });
         });
 
+        specify('should keep the siblings of a $ref next to discriminator', function () {
+          const { output, warnings } = downgrade({
+            $ref: '#/definitions/Base',
+            discriminator: 'kind',
+            required: ['kind'],
+            properties: { kind: { type: 'string' } },
+            allOf: [{ type: 'object' }],
+          });
+
+          assert.deepEqual(output, {
+            discriminator: 'kind',
+            required: ['kind'],
+            properties: { kind: { type: 'string' } },
+            allOf: [{ type: 'object' }, { $ref: '#/definitions/Base' }],
+          });
+          assert.deepEqual(codes(warnings), []);
+        });
+
         specify('should return a JSON Reference when only $ref is left', function () {
           const warnings = createWarnings();
           const result = downgradeSchema(

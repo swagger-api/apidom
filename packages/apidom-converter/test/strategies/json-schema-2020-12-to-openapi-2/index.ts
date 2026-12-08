@@ -163,7 +163,7 @@ describe('converter', function () {
         specify('should not run the OpenAPI 3.0 discriminator checks', async function () {
           const parseResult = await convertFixture(path.join('discriminator', 'object-form.json'));
 
-          assert.notInclude(codes(parseResult), 'discriminator-mapping-external');
+          assert.deepEqual(codes(parseResult), []);
         });
       });
 

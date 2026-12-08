@@ -159,6 +159,14 @@ describe('converter', function () {
         });
       });
 
+      context('given a discriminator in the OpenAPI 3.0 object form', function () {
+        specify('should not run the OpenAPI 3.0 discriminator checks', async function () {
+          const parseResult = await convertFixture(path.join('discriminator', 'object-form.json'));
+
+          assert.notInclude(codes(parseResult), 'discriminator-mapping-external');
+        });
+      });
+
       context('given an internal reference that does not resolve', function () {
         specify('should report it', async function () {
           const parseResult = await convertFixture('unresolved.json');

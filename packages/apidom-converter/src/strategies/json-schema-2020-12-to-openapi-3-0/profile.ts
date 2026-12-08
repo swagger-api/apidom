@@ -18,7 +18,7 @@ import { defineProfile } from '../json-schema-downgrade/profile.ts';
 import { TYPE_SPECIFIC_KEYWORDS } from '../json-schema-downgrade/keywords.ts';
 import { addKeyword } from '../json-schema-downgrade/value-rules.ts';
 import findSchemaPositions from './schema-positions.ts';
-import { rebaseOpenAPI30URIs, setOpenAPIVersion } from './post-pass.ts';
+import { checkDiscriminator, rebaseOpenAPI30URIs, setOpenAPIVersion } from './post-pass.ts';
 
 const namespace = createNamespace(openApi3_0Namespace);
 
@@ -141,6 +141,7 @@ const openAPI30Profile = defineProfile({
     namespace.getElementClass(elementType).refract(element),
   findSchemaPositions,
   rebase: rebaseOpenAPI30URIs,
+  checkDiscriminator,
   finish: setOpenAPIVersion,
 });
 

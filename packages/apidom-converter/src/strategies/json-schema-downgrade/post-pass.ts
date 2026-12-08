@@ -9,15 +9,9 @@ import {
 import { url } from '@swagger-api/apidom-reference';
 
 import { elementAt, forEachElement } from './document.ts';
-import {
-  REF_SPLIT_META,
-  forEachMappingRef,
-  fragmentTokens,
-  isSchemaName,
-  setStringValue,
-} from './refs.ts';
+import { REF_SPLIT_META, forEachMappingRef, fragmentTokens, setStringValue } from './refs.ts';
 import { forEachSchema, subschemaPositions, unmarkStash } from './walk.ts';
-import type { TargetProfile } from './profile.ts';
+import type { DiscriminatorContext, TargetProfile } from './profile.ts';
 import type { Warnings } from './warnings.ts';
 
 const ORIGIN_META = 'ref-origin';
@@ -176,15 +170,10 @@ const isExternal = (element: Element, entryURI: string): boolean => {
 };
 
 /**
- * Whether a discriminator alternative was inlined from another document: the alternative itself,
- * or, when the converter moved its `$ref` into `allOf` together with its siblings, that `$ref`'s
- * target.
+ * Whether a schema was inlined from another document: the schema itself, or, when the converter
+ * moved its `$ref` into `allOf` together with its siblings, that `$ref`'s target.
  */
-const isInlinedAlternative = (
-  element: Element,
-  entryURI: string,
-  seen: Set<Element> = new Set(),
-): boolean => {
+const isInlined = (element: Element, entryURI: string, seen: Set<Element> = new Set()): boolean => {
   if (isExternal(element, entryURI)) return true;
   if (seen.has(element) || !isObjectElement(element)) return false;
   seen.add(element);
@@ -192,43 +181,8 @@ const isInlinedAlternative = (
   return (
     toValue(element.meta.get(REF_SPLIT_META)) === true &&
     isArrayElement(allOf) &&
-    (allOf.content as Element[]).some((item) => isInlinedAlternative(item, entryURI, seen))
+    (allOf.content as Element[]).some((item) => isInlined(item, entryURI, seen))
   );
-};
-
-const checkDiscriminator = (
-  element: Element,
-  entryURI: string,
-  warnings: Warnings,
-  profile: TargetProfile,
-): void => {
-  if (!profile.isSchemaElement(element) || !element.hasKey('discriminator')) return;
-  const discriminator = element.get('discriminator');
-
-  const alternatives = ['oneOf', 'anyOf'].flatMap((keyword) => {
-    const value = element.get(keyword);
-    return isArrayElement(value) ? (value.content as Element[]) : [];
-  });
-  if (alternatives.some((alternative) => isInlinedAlternative(alternative, entryURI))) {
-    warnings.add(
-      discriminator,
-      'discriminator-inlined',
-      'An external schema used with "discriminator" was inlined; tools may no longer resolve the discriminator',
-    );
-  }
-
-  const mapping = isObjectElement(discriminator) ? discriminator.get('mapping') : undefined;
-  if (isObjectElement(mapping)) {
-    mapping.forEach((value: Element) => {
-      const target = String(toValue(value));
-      if (target.startsWith('#') || isSchemaName(target)) return;
-      warnings.add(
-        value,
-        'discriminator-mapping-external',
-        `The "discriminator.mapping" target "${target}" is external and was not converted`,
-      );
-    });
-  }
 };
 
 const checkInheritedDiscriminator = (
@@ -277,8 +231,9 @@ export interface PostPassOptions {
 
 /**
  * Finishes a converted document: rebases URIs that came with inlined content (`$ref`s, and the
- * target's own URIs through the profile), reports `discriminator`s broken by inlining, cycles left
- * in memory and internal refs that don't resolve, and lets the profile finish the document.
+ * target's own URIs through the profile), reports `discriminator`s broken by inlining (the
+ * target's own checks through the profile), cycles left in memory and internal refs that don't
+ * resolve, and lets the profile finish the document.
  */
 const postPass = (
   api: Element,
@@ -288,13 +243,18 @@ const postPass = (
 ): void => {
   let hasCycle = false;
   const rebase = createRebase(options.entryURI, profile);
+  const discriminatorContext: DiscriminatorContext = {
+    isInlined: (element) => isInlined(element, options.entryURI),
+  };
 
   traverse(
     api,
     options.entryURI,
     (element, origin) => {
       rebase(element, origin);
-      checkDiscriminator(element, options.entryURI, warnings, profile);
+      if (profile.isSchemaElement(element) && element.hasKey('discriminator')) {
+        profile.checkDiscriminator?.(element, discriminatorContext, warnings);
+      }
       checkInheritedDiscriminator(element, options.entryURI, warnings, profile);
     },
     () => {

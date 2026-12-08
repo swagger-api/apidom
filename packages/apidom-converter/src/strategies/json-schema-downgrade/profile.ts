@@ -21,6 +21,17 @@ export interface RebaseContext {
 }
 
 /**
+ * Context given to a target's own checks of a converted schema's `discriminator`.
+ */
+export interface DiscriminatorContext {
+  /**
+   * Whether a schema was inlined from another document: the schema itself, or, when the converter
+   * moved its `$ref` into `allOf` together with its siblings, that `$ref`'s target.
+   */
+  readonly isInlined: (element: Element) => boolean;
+}
+
+/**
  * What the shared JSON Schema downgrade needs to know about the target specification. Everything
  * that differs between targets (OpenAPI 3.0, OpenAPI 2.0) is here; the rules, the reference
  * handling and the passes are shared.
@@ -75,6 +86,12 @@ export interface TargetProfileDefinition {
   readonly findSchemaPositions: (element: Element) => string[][];
   /** Rebases target-specific URIs (other than `$ref`s) of an element read from `origin`. */
   readonly rebase?: (element: Element, origin: string, context: RebaseContext) => void;
+  /** Reports target-specific problems of the `discriminator` of a converted Schema Object. */
+  readonly checkDiscriminator?: (
+    schema: ObjectElement,
+    context: DiscriminatorContext,
+    warnings: Warnings,
+  ) => void;
   /** Last changes to the converted document, e.g. its version field. */
   readonly finish?: (api: Element, targetMediaType: string) => void;
 }

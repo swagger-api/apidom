@@ -1,4 +1,11 @@
-import { Element, isObjectElement, isStringElement, toValue } from '@swagger-api/apidom-core';
+import {
+  Element,
+  ObjectElement,
+  isArrayElement,
+  isObjectElement,
+  isStringElement,
+  toValue,
+} from '@swagger-api/apidom-core';
 import {
   isExampleElement,
   isLinkElement,
@@ -6,8 +13,9 @@ import {
 } from '@swagger-api/apidom-ns-openapi-3-0';
 import { url } from '@swagger-api/apidom-reference';
 
-import { setStringValue } from '../json-schema-downgrade/refs.ts';
-import type { RebaseContext } from '../json-schema-downgrade/profile.ts';
+import { isSchemaName, setStringValue } from '../json-schema-downgrade/refs.ts';
+import type { DiscriminatorContext, RebaseContext } from '../json-schema-downgrade/profile.ts';
+import type { Warnings } from '../json-schema-downgrade/warnings.ts';
 
 const SERVER_VARIABLE = /\{[^}]*\}/g;
 const VARIABLE_PLACEHOLDER = /__apidom_variable_(\d+)__/g;
@@ -106,5 +114,43 @@ export const setOpenAPIVersion = (api: Element, targetMediaType: string): void =
   if (version !== undefined && isStringElement(openapi)) {
     // changed in place, so that the element keeps its OpenAPI type
     (openapi.content as unknown as string) = version;
+  }
+};
+
+/**
+ * Reports a Discriminator Object broken by the conversion: a `oneOf` or `anyOf` alternative that
+ * was inlined from another document, and `mapping` targets that are external and were not
+ * converted. OpenAPI 2.0 has neither alternatives nor `mapping`, so this is OpenAPI 3.0 only.
+ */
+export const checkDiscriminator = (
+  schema: ObjectElement,
+  context: DiscriminatorContext,
+  warnings: Warnings,
+): void => {
+  const discriminator = schema.get('discriminator');
+
+  const alternatives = ['oneOf', 'anyOf'].flatMap((keyword) => {
+    const value = schema.get(keyword);
+    return isArrayElement(value) ? (value.content as Element[]) : [];
+  });
+  if (alternatives.some((alternative) => context.isInlined(alternative))) {
+    warnings.add(
+      discriminator,
+      'discriminator-inlined',
+      'An external schema used with "discriminator" was inlined; tools may no longer resolve the discriminator',
+    );
+  }
+
+  const mapping = isObjectElement(discriminator) ? discriminator.get('mapping') : undefined;
+  if (isObjectElement(mapping)) {
+    mapping.forEach((value: Element) => {
+      const target = String(toValue(value));
+      if (target.startsWith('#') || isSchemaName(target)) return;
+      warnings.add(
+        value,
+        'discriminator-mapping-external',
+        `The "discriminator.mapping" target "${target}" is external and was not converted`,
+      );
+    });
   }
 };

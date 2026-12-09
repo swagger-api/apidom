@@ -28,15 +28,12 @@ export const stringify = (value: unknown, replacer?: Replacer, space?: string | 
 /**
  * `JSON.parse` that keeps integers outside the safe integer range as `bigint`.
  *
- * Relies on the reviver `context.source` argument; without it, numbers are parsed as usual.
+ * Relies on the reviver `context.source` argument (JSON source text access),
+ * which is provided by all supported runtimes.
  */
 export const parse = (text: string): any => {
-  const reviver = (_key: string, value: any, context?: { source?: string }) => {
-    if (
-      typeof value === 'number' &&
-      !Number.isSafeInteger(value) &&
-      typeof context?.source === 'string'
-    ) {
+  const reviver = (_key: string, value: any, context: { source: string }) => {
+    if (typeof value === 'number' && !Number.isSafeInteger(value)) {
       return parseNumberLiteral(context.source);
     }
     return value;

@@ -10,7 +10,7 @@ import {
   toYAML,
   toValue,
 } from '@swagger-api/apidom-core';
-import { dereferenceApiDOM } from '@swagger-api/apidom-reference';
+import { dereferenceApiDOM, flattenApiDOM } from '@swagger-api/apidom-reference';
 import { convertApiDOM } from '@swagger-api/apidom-converter';
 import {
   isOpenApi3_0Element,
@@ -61,36 +61,36 @@ export class DefaultDerefService implements DerefService {
 
     let baseURI: string | undefined = '/foo';
 
-    const servers: ArraySlice = filter((el: Element) => {
-      return toValue(el.classes).includes('servers');
-    }, api);
+    if (isString(context?.baseURI)) {
+      baseURI = context?.baseURI;
+    } else {
+      const servers: ArraySlice = filter((el: Element) => {
+        return toValue(el.classes).includes('servers');
+      }, api);
 
-    // TODO (francesco.tumanischvili@smartbear.com): this needs to be replaced by good metadata ('serverURL' to URLS and/or adapter/plugin
-    if (servers && !servers.isEmpty) {
-      const serversValue = toValue(servers.first);
-      // OAS
-      if (Array.isArray(serversValue)) {
-        if (!servers.isEmpty) {
-          const firstServer = serversValue[0];
-          baseURI = firstServer.url;
+      // TODO (francesco.tumanischvili@smartbear.com): this needs to be replaced by good metadata ('serverURL' to URLS and/or adapter/plugin
+      if (servers && !servers.isEmpty) {
+        const serversValue = toValue(servers.first);
+        // OAS
+        if (Array.isArray(serversValue)) {
+          baseURI = serversValue[0]?.url ?? baseURI;
+          // ASYNC
+        } else if (Object.keys(serversValue).length > 0) {
+          baseURI = serversValue[Object.keys(serversValue)[0]]?.url ?? baseURI;
         }
-        // ASYNC
-      } else if (Object.keys(serversValue).length > 0) {
-        const firstServer = serversValue[Object.keys(serversValue)[0]];
-        baseURI = firstServer.url;
       }
     }
-    baseURI = isString(context?.baseURI) ? context?.baseURI : baseURI;
     const format =
       typeof context?.format !== 'undefined' && context.format in Format
         ? context.format
         : textFormat;
 
+    const { referenceOptions } = this.settings ?? {};
     const resolveOptions = {
+      ...referenceOptions?.resolve,
       baseURI,
-      resolverOpts: {
-        fileAllowList: ['*'],
-      },
+      // configured resolver options are used as a whole: a file allow list is not added to them
+      resolverOpts: referenceOptions?.resolve?.resolverOpts ?? { fileAllowList: ['*'] },
     };
 
     if (context?.convertJSONSchema && isOpenApi3_0Element(api)) {
@@ -103,16 +103,42 @@ export class DefaultDerefService implements DerefService {
 
       const converted = await convertApiDOM(result, {
         resolve: resolveOptions,
-        convert: { targetMediaType, httpAllowList: [/^https:\/\//] },
+        parse: { ...referenceOptions?.parse },
+        dereference: { ...referenceOptions?.dereference },
+        convert: {
+          targetMediaType,
+          // the converter replaces the URL allow list of the resolver, so configured one is passed on
+          httpAllowList: resolveOptions.resolverOpts.urlAllowList ?? [/^https:\/\//],
+        },
       });
 
       api = <ObjectElement>converted.api;
     }
 
-    // dereference
-    const dereferenced = await dereferenceApiDOM(api, {
-      resolve: resolveOptions,
-    });
+    let dereferenced: Element;
+
+    if (context?.flatten) {
+      const flattenContext = context.flatten === true ? {} : context.flatten;
+
+      dereferenced = await flattenApiDOM(api, {
+        resolve: resolveOptions,
+        parse: { ...referenceOptions?.parse },
+        dereference: { ...referenceOptions?.dereference },
+        flatten: {
+          ...referenceOptions?.flatten,
+          strategyOpts: {
+            ...referenceOptions?.flatten?.strategyOpts,
+            ...flattenContext,
+          },
+        },
+      });
+    } else {
+      dereferenced = await dereferenceApiDOM(api, {
+        resolve: resolveOptions,
+        parse: { ...referenceOptions?.parse },
+        dereference: { ...referenceOptions?.dereference },
+      });
+    }
 
     return format === Format.JSON
       ? toJSON(dereferenced, undefined, 2)

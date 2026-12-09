@@ -40,7 +40,7 @@ if (contentDescriptor?.set) {
 
 const { refract } = Element.prototype as unknown as { refract: (value: unknown) => unknown };
 const refractBigInt = (value: unknown): unknown =>
-  typeof value === 'bigint' ? new NumberElement(value) : refract(value);
+  typeof value === 'bigint' ? new NumberElement(value as unknown as number) : refract(value);
 (Element.prototype as unknown as { refract: typeof refractBigInt }).refract = refractBigInt;
 (ArraySlice.prototype as unknown as { refract: typeof refractBigInt }).refract = refractBigInt;
 

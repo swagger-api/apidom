@@ -70,7 +70,7 @@ describe('serializers', function () {
       });
 
       specify('should return number from Element.toValue', function () {
-        const element = new NumberElement(INT64_MAX);
+        const element = from(INT64_MAX);
 
         assert.strictEqual(element.toValue(), Number(INT64_MAX));
       });
@@ -81,66 +81,35 @@ describe('serializers', function () {
       const expected =
         '{"max":9223372036854775807,"list":[-9223372036854775808,18446744073709551615,1,"a"]}';
 
-      context('given native JSON.rawJSON', function () {
-        before(function () {
-          if (typeof (JSON as any).rawJSON !== 'function') this.skip();
-        });
-
-        specify('should serialize exactly', function () {
-          assert.strictEqual(toJSON(element), expected);
-        });
-
-        specify('should support replacer', function () {
-          const replacer = (key: string, value: unknown) => (key === 'list' ? undefined : value);
-
-          assert.strictEqual(toJSON(element, replacer), '{"max":9223372036854775807}');
-        });
-
-        specify('should support space', function () {
-          assert.strictEqual(
-            toJSON(new ArrayElement([new NumberElement(INT64_MAX)]), undefined, 2),
-            '[\n  9223372036854775807\n]',
-          );
-        });
+      specify('should serialize exactly', function () {
+        assert.strictEqual(toJSON(element), expected);
       });
 
-      context('given runtime without JSON.rawJSON', function () {
-        let rawJSONDescriptor: PropertyDescriptor | undefined;
+      specify('should support replacer', function () {
+        const replacer = (key: string, value: unknown) => (key === 'list' ? undefined : value);
 
-        beforeEach(function () {
-          rawJSONDescriptor = Object.getOwnPropertyDescriptor(JSON, 'rawJSON');
-          delete (JSON as any).rawJSON;
-        });
+        assert.strictEqual(toJSON(element, replacer), '{"max":9223372036854775807}');
+      });
 
-        afterEach(function () {
-          if (rawJSONDescriptor) Object.defineProperty(JSON, 'rawJSON', rawJSONDescriptor);
-        });
+      specify('should support replacer returning bigint', function () {
+        const replacer = (key: string, value: unknown) =>
+          typeof value === 'bigint' && value < 0n ? value * -1n : value;
 
-        specify('should serialize exactly', function () {
-          assert.isUndefined((JSON as any).rawJSON);
-          assert.strictEqual(toJSON(element), expected);
-        });
+        assert.strictEqual(
+          toJSON(element, replacer),
+          '{"max":9223372036854775807,"list":[9223372036854775808,18446744073709551615,1,"a"]}',
+        );
+      });
 
-        specify('should support replacer', function () {
-          const replacer = (key: string, value: unknown) =>
-            typeof value === 'bigint' && value < 0n ? value * -1n : value;
+      specify('should support space', function () {
+        assert.strictEqual(
+          toJSON(new ArrayElement([from(INT64_MAX)]), undefined, 2),
+          '[\n  9223372036854775807\n]',
+        );
+      });
 
-          assert.strictEqual(
-            toJSON(element, replacer),
-            '{"max":9223372036854775807,"list":[9223372036854775808,18446744073709551615,1,"a"]}',
-          );
-        });
-
-        specify('should support space', function () {
-          assert.strictEqual(
-            toJSON(new ArrayElement([new NumberElement(INT64_MAX)]), undefined, 2),
-            '[\n  9223372036854775807\n]',
-          );
-        });
-
-        specify('should serialize bigint as the only value', function () {
-          assert.strictEqual(toJSON(new NumberElement(INT64_MAX)), '9223372036854775807');
-        });
+      specify('should serialize bigint as the only value', function () {
+        assert.strictEqual(toJSON(from(INT64_MAX)), '9223372036854775807');
       });
     });
 

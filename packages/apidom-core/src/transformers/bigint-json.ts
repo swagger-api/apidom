@@ -13,30 +13,16 @@ const createReplacer = (
   };
 
 /**
- * `JSON.stringify` that serializes `bigint` values as JSON numbers.
- *
- * Uses `JSON.rawJSON` when the runtime supports it, and placeholder tokens otherwise.
+ * `JSON.stringify` that serializes `bigint` values as JSON numbers using `JSON.rawJSON`.
  */
 export const stringify = (value: unknown, replacer?: Replacer, space?: string | number): string => {
-  const { rawJSON } = JSON as unknown as { rawJSON?: (text: string) => unknown };
+  const { rawJSON } = JSON as unknown as { rawJSON: (text: string) => unknown };
 
-  if (typeof rawJSON === 'function') {
-    return JSON.stringify(
-      value,
-      createReplacer(replacer, (bigint) => rawJSON(bigint.toString())),
-      space,
-    );
-  }
-
-  const token = `__apidom_bigint_${Math.random().toString(36).slice(2)}__`;
-  const placeholderRe = new RegExp(`"${token}(-?[0-9]+)${token}"`, 'g');
-  const json = JSON.stringify(
+  return JSON.stringify(
     value,
-    createReplacer(replacer, (bigint) => `${token}${bigint.toString()}${token}`),
+    createReplacer(replacer, (bigint) => rawJSON(bigint.toString())),
     space,
   );
-
-  return typeof json === 'string' ? json.replace(placeholderRe, '$1') : json;
 };
 
 /**

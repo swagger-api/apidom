@@ -1,0 +1,30 @@
+openapi: 3.2.0
+info: {title: uri references, version: '1'}
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+components:
+  schemas:
+    Cat:
+      type: string
+    Pet:
+      type: object
+      properties:
+        idref:
+          $ref: ./entry.yaml#/paths/~1pets/get/responses/200/content/application~1json/schema/properties/id
+        other:
+          $ref: ./ext.yaml#/components/schemas/Other
+      discriminator:
+        propertyName: kind
+        mapping:
+          cat: ./entry.yaml#/components/schemas/Cat

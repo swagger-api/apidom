@@ -126,6 +126,35 @@ describe('serializers', function () {
       });
     });
 
+    context('given NumberElement with NumberElement content', function () {
+      const nested = NumberElement.refract(new NumberElement(1));
+      const nestedBigInt = NumberElement.refract(from(INT64_MAX));
+
+      specify('should serialize nested number with toJSON', function () {
+        assert.strictEqual(toJSON(nested), '1');
+        assert.strictEqual(toJSON(nestedBigInt), '9223372036854775807');
+      });
+
+      specify('should serialize nested number inside a structure with toJSON', function () {
+        assert.strictEqual(
+          toJSON(new ArrayElement([nested, nestedBigInt])),
+          '[1,9223372036854775807]',
+        );
+      });
+
+      specify('should serialize nested number with toYAML', function () {
+        assert.strictEqual(toYAML(nested), '1');
+        assert.strictEqual(toYAML(nestedBigInt), '9223372036854775807');
+      });
+
+      specify('should serialize nested number inside a structure with toYAML', function () {
+        assert.strictEqual(
+          toYAML(new ArrayElement([nested, nestedBigInt])),
+          '\n- 1\n- 9223372036854775807',
+        );
+      });
+    });
+
     context('toString', function () {
       specify('should round trip through from', function () {
         const element = from({ max: INT64_MAX, list: [INT64_MIN, UINT64_MAX, 1] });

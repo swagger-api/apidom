@@ -22,6 +22,20 @@ import {
   isNullElement,
 } from '../../../predicates/index.ts';
 
+/**
+ * Content of a NumberElement can be another Element, e.g. `NumberElement.refract(element)`.
+ * Nested NumberElements are unwrapped, so `bigint` is preserved at the primitive leaf.
+ */
+const serializeExactNumber = (element: NumberElement): number | bigint => {
+  let content = element.content as unknown;
+
+  while (isNumberElement(content)) {
+    content = content.content;
+  }
+
+  return isElement(content) ? content.toValue() : (content as number | bigint);
+};
+
 /* eslint-disable class-methods-use-this */
 
 class Visitor {
@@ -80,7 +94,7 @@ class Visitor {
   }
 
   public NumberElement(element: NumberElement): number | bigint {
-    return this.exact ? (element.content as unknown as number | bigint) : element.toValue();
+    return this.exact ? serializeExactNumber(element) : element.toValue();
   }
 
   public StringElement(element: StringElement): string {
@@ -115,7 +129,7 @@ const serialize = <T extends Element | unknown>(element: T, exact: boolean): any
   if (!isElement(element)) return element;
 
   if (exact && isNumberElement(element)) {
-    return element.content;
+    return serializeExactNumber(element);
   }
 
   // shortcut optimization for certain element types

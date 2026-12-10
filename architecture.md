@@ -19,7 +19,7 @@ Package families, in dependency order (a package may depend only on families lis
 1. **Foundation**: `apidom-error`, `apidom-logging`, [apidom-ast](packages/apidom-ast/SPEC.md), [apidom-core](packages/apidom-core/SPEC.md).
 2. **Query**: `apidom-json-pointer`, `apidom-json-pointer-relative`, `apidom-json-path` (depend on core and error).
 3. **Namespaces** `apidom-ns-*`: one per specification version; each owns element classes, predicates, visitors and a refractor. They depend on core and on their parent namespace. Inheritance chains: JSON Schema draft 4 to 6 to 7 to 2019-09 to 2020-12; OpenAPI 3.0 to 3.1 to 3.2; AsyncAPI 2 to 3; OpenAPI 2 and 3.0 build on JSON Schema draft 4; AsyncAPI 2 on draft 7; OpenAPI 3.1/3.2 and Arazzo on 2020-12; API Design Systems on OpenAPI 3.1.
-4. **Base parser adapters** `apidom-parser-adapter-json` and `-yaml-1-2`: lexical and syntactic analysis into generic ApiDOM.
+4. **Base parser adapters** `apidom-parser-adapter-json` and [-yaml-1-2](packages/apidom-parser-adapter-yaml-1-2/SPEC.md): lexical and syntactic analysis into generic ApiDOM.
 5. **Specification parser adapters** `apidom-parser-adapter-{spec}-{json|yaml}-{version}`: wrap a base adapter plus a namespace; each exposes `detect`, `parse`, `mediaTypes`. They never depend on one another.
 6. [apidom-parser](packages/apidom-parser/SPEC.md): format/spec detection and dispatch to adapters.
 7. [apidom-reference](packages/apidom-reference/SPEC.md): parse, resolve, dereference, bundle.

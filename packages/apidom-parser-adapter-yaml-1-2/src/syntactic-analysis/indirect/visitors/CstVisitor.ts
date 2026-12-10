@@ -12,6 +12,7 @@ import {
   YamlKeyValuePair,
   YamlMapping,
   YamlNodeKind,
+  YamlReferenceError,
   YamlReferenceManager,
   YamlScalar,
   YamlSequence,
@@ -21,6 +22,7 @@ import {
   YamlTag,
 } from '@swagger-api/apidom-ast';
 import type {
+  YamlAliasOptions,
   YamlAnchorOptions,
   YamlDirectiveOptions,
   YamlKeyValuePairOptions,
@@ -28,7 +30,7 @@ import type {
   YamlScalarOptions,
   YamlTagOptions,
 } from '@swagger-api/apidom-ast';
-import { assignSourceMap } from '@swagger-api/apidom-core';
+import { AnnotationElement, assignSourceMap } from '@swagger-api/apidom-core';
 
 import TreeCursorSyntaxNode from '../../TreeCursorSyntaxNode.ts';
 
@@ -107,6 +109,15 @@ class CstVisitor {
   public schema!: any;
 
   public referenceManager!: YamlReferenceManager;
+
+  public sourceMap: boolean = false;
+
+  /**
+   * Annotations produced while building the YAML AST (e.g. unresolved aliases).
+   */
+  public annotations: AnnotationElement[] = [];
+
+  protected processedDocumentCount: number = 0;
 
   public readonly stream = {
     enter: (node: TreeCursorSyntaxNode): YamlStream => {
@@ -189,6 +200,10 @@ class CstVisitor {
 
   public readonly document = {
     enter: (node: TreeCursorSyntaxNode): YamlDocument => {
+      // anchors are scoped to a single document
+      this.referenceManager.reset();
+      this.processedDocumentCount += 1;
+
       return new YamlDocument(
         assignSourceMap(
           {
@@ -546,9 +561,19 @@ class CstVisitor {
 
   public readonly alias = {
     enter: (node: TreeCursorSyntaxNode) => {
-      const alias = new YamlAlias({ content: node.text });
+      const alias = new YamlAlias(
+        assignSourceMap({ content: node.text }, node) as YamlAliasOptions,
+      );
 
-      return this.referenceManager.resolveAlias(alias);
+      try {
+        return this.referenceManager.resolveAlias(alias);
+      } catch (error: unknown) {
+        if (error instanceof YamlReferenceError) {
+          this.addAnnotation(error.message, alias);
+          return YamlReferenceManager.aliasToScalar(alias);
+        }
+        throw error;
+      }
     },
   };
 
@@ -602,6 +627,18 @@ class CstVisitor {
     }
 
     return errorNode;
+  }
+
+  private addAnnotation(message: string, node: YamlNode | YamlAlias): void {
+    // only the first document of the stream ends up in the parse result
+    if (this.processedDocumentCount > 1) return;
+
+    const annotation = new AnnotationElement(message);
+    annotation.classes.push('error');
+    if (this.sourceMap) {
+      assignSourceMap(annotation, node);
+    }
+    this.annotations.push(annotation);
   }
 
   private registerAnchor<T extends YamlNode>(node: T) {

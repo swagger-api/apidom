@@ -1,3 +1,4 @@
+import Node from '../../Node.ts';
 import YamlAlias from '../nodes/YamlAlias.ts';
 import YamlNode from '../nodes/YamlNode.ts';
 import YamlScalar from '../nodes/YamlScalar.ts';
@@ -14,13 +15,46 @@ interface AnchorEntry {
 }
 
 /**
+ * @public
+ */
+export interface ReferenceManagerOptions {
+  /**
+   * Maximum number of YAML nodes (scalars, mappings, sequences) that alias expansion
+   * may add to a single YAML document. `-1` disables the limit.
+   */
+  readonly maxAliasExpansion?: number;
+}
+
+/**
  * Keeps track of anchors defined within a single YAML document and resolves aliases against them,
  * following YAML 1.2 (§3.2.2.2, §7.1): an alias refers to the most recent preceding anchor
  * with the same name.
  * @public
  */
 class ReferenceManager {
+  public static readonly defaultMaxAliasExpansion = 10000;
+
+  public readonly maxAliasExpansion: number;
+
   protected readonly anchors: Map<string, AnchorEntry> = new Map();
+
+  /**
+   * Number of YAML nodes added by alias expansion so far.
+   */
+  protected expandedNodeCount = 0;
+
+  protected isLimitExceeded = false;
+
+  /**
+   * Cached subtree sizes; nodes produced by alias resolution share the size of their anchored node.
+   */
+  protected readonly subtreeSizes: WeakMap<object, number> = new WeakMap();
+
+  constructor({
+    maxAliasExpansion = ReferenceManager.defaultMaxAliasExpansion,
+  }: ReferenceManagerOptions = {}) {
+    this.maxAliasExpansion = maxAliasExpansion;
+  }
 
   /**
    * Strips the `&` (anchor) or `*` (alias) indicator from the name.
@@ -48,6 +82,7 @@ class ReferenceManager {
       });
     }
 
+    this.subtreeSize(node);
     this.anchors.set(ReferenceManager.normalizeName(node.anchor.name), { node });
   }
 
@@ -56,7 +91,9 @@ class ReferenceManager {
    *
    * Returns a shallow clone of the anchored node positioned at the alias;
    * children are shared with the anchored node.
-   * Throws YamlReferenceError when the alias is unresolved or recursive.
+   * Throws YamlReferenceError when the alias is unresolved, recursive or when expanding it
+   * would exceed the alias expansion limit. Once the limit is exceeded, every following alias
+   * fails as well.
    */
   public resolveAlias(alias: YamlAlias): YamlNode {
     const aliasName = ReferenceManager.normalizeName(alias.content);
@@ -78,7 +115,25 @@ class ReferenceManager {
       });
     }
 
+    const size = this.subtreeSize(entry.node);
+    if (
+      this.isLimitExceeded ||
+      (this.maxAliasExpansion !== -1 && this.expandedNodeCount + size > this.maxAliasExpansion)
+    ) {
+      this.isLimitExceeded = true;
+      throw new YamlReferenceError(
+        `Alias expansion limit of ${this.maxAliasExpansion} nodes exceeded`,
+        {
+          reason: 'limit',
+          aliasName,
+          node: alias,
+        },
+      );
+    }
+    this.expandedNodeCount += size;
+
     const resolved = entry.node.clone() as YamlNode;
+    this.subtreeSizes.set(resolved, size);
     resolved.startPositionRow = alias.startPositionRow;
     resolved.startPositionColumn = alias.startPositionColumn;
     resolved.startIndex = alias.startIndex;
@@ -94,6 +149,26 @@ class ReferenceManager {
    */
   public reset(): void {
     this.anchors.clear();
+    this.expandedNodeCount = 0;
+    this.isLimitExceeded = false;
+  }
+
+  /**
+   * Number of YAML nodes (scalars, mappings, sequences) within the subtree, the node included.
+   */
+  protected subtreeSize(node: Node): number {
+    const cached = this.subtreeSizes.get(node);
+    if (cached !== undefined) return cached;
+
+    let size = node instanceof YamlNode ? 1 : 0;
+    for (const child of node.children) {
+      if (child instanceof Node) {
+        size += this.subtreeSize(child);
+      }
+    }
+    this.subtreeSizes.set(node, size);
+
+    return size;
   }
 
   /**

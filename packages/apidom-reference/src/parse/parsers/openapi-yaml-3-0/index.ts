@@ -17,7 +17,13 @@ export type { default as File, FileOptions } from '../../../File.ts';
  * @public
  */
 /* eslint-disable @typescript-eslint/naming-convention */
-export interface OpenAPIYAML3_0ParserOptions extends Omit<ParserOptions, 'name'> {}
+export interface OpenAPIYAML3_0ParserOptions extends Omit<ParserOptions, 'name'> {
+  /**
+   * Maximum number of YAML nodes that alias expansion may add to a document;
+   * `-1` disables the limit. Defaults to 10 000.
+   */
+  readonly maxAliasExpansion?: number;
+}
 
 /**
  * @public
@@ -25,10 +31,22 @@ export interface OpenAPIYAML3_0ParserOptions extends Omit<ParserOptions, 'name'>
 class OpenAPIYAML3_0Parser extends Parser {
   public refractorOpts!: object;
 
+  /**
+   * Maximum number of YAML nodes that alias expansion may add to a document;
+   * `-1` disables the limit. Defaults to 10 000.
+   */
+  public maxAliasExpansion?: number;
+
   constructor(options?: OpenAPIYAML3_0ParserOptions) {
-    const { fileExtensions = [], mediaTypes = OpenAPIYAML3_0MediaTypes, ...rest } = options ?? {};
+    const {
+      fileExtensions = [],
+      maxAliasExpansion,
+      mediaTypes = OpenAPIYAML3_0MediaTypes,
+      ...rest
+    } = options ?? {};
 
     super({ ...rest, name: 'openapi-yaml-3-0', fileExtensions, mediaTypes });
+    this.maxAliasExpansion = maxAliasExpansion;
   }
 
   async canParse(file: File): Promise<boolean> {
@@ -48,7 +66,7 @@ class OpenAPIYAML3_0Parser extends Parser {
     const source = file.toString();
 
     try {
-      const parserOpts = pick(['sourceMap', 'refractorOpts'], this);
+      const parserOpts = pick(['sourceMap', 'maxAliasExpansion', 'refractorOpts'], this);
       return await parse(source, parserOpts);
     } catch (error: unknown) {
       throw new ParserError(`Error parsing "${file.uri}"`, { cause: error });

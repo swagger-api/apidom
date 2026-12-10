@@ -6,7 +6,7 @@ import syntacticAnalysis from './syntactic-analysis/index.ts';
 
 export { mediaTypes, namespace } from './adapter.ts';
 export type { YamlMediaTypes } from './media-types.ts';
-export type { Tree } from './syntactic-analysis/index.ts';
+export type { Tree, SyntacticAnalysisOptions } from './syntactic-analysis/index.ts';
 export { lexicalAnalysis, syntacticAnalysis };
 
 /**
@@ -33,6 +33,12 @@ export const detect = async (source: string): Promise<boolean> => {
  */
 export interface ParseFunctionOptions {
   sourceMap?: boolean;
+  /**
+   * Maximum number of YAML nodes (scalars, mappings, sequences) that alias expansion may add
+   * to a document. Aliases over the limit are kept as their text and reported. `-1` disables the limit.
+   * @defaultValue 10000
+   */
+  maxAliasExpansion?: number;
 }
 
 /**
@@ -46,12 +52,15 @@ export type ParseFunction = (
 /**
  * @public
  */
-export const parse: ParseFunction = async (source, { sourceMap = false } = {}) => {
+export const parse: ParseFunction = async (
+  source,
+  { sourceMap = false, maxAliasExpansion } = {},
+) => {
   let cst: WebTree | null = null;
 
   try {
     cst = await lexicalAnalysis(source);
-    return syntacticAnalysis(cst, { sourceMap });
+    return syntacticAnalysis(cst, { sourceMap, maxAliasExpansion });
   } finally {
     if (cst !== null) {
       cst.delete();

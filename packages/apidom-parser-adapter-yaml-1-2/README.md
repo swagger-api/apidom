@@ -58,8 +58,36 @@ This adapter exposes an instance of [base ApiDOM namespace](https://github.com/s
 Option | Type | Default | Description
 --- | --- | --- | ---
 <a name="sourceMap"></a>`sourceMap` | `Boolean` | `false` | Indicate whether to generate source maps.
+<a name="maxAliasExpansion"></a>`maxAliasExpansion` | `Number` | `10000` | Maximum number of YAML nodes (scalars, mappings, sequences) that [alias expansion](#anchors-and-aliases) may add to a document. `-1` disables the limit.
 
 All unrecognized arbitrary options will be ignored.
+
+### Anchors and aliases
+
+Aliases (`*name`) resolve to the node of the most recent preceding anchor (`&name`) in the same document,
+as specified by [YAML 1.2](https://yaml.org/spec/1.2.2/#71-alias-nodes). Every alias produces its own
+ApiDOM element tree, so changing the element at one position never changes another one.
+
+```js
+import { parse } from '@swagger-api/apidom-parser-adapter-yaml-1-2';
+
+const parseResult = await parse('a: &x {k: v}\nb: *x');
+// => { a: { k: 'v' }, b: { k: 'v' } }
+```
+
+The following aliases are kept as their alias text (e.g. `"*x"`) and reported by an `error` annotation:
+
+Alias | Annotation
+--- | ---
+no anchor with the name precedes the alias in the same document | `Unresolved alias "*x"`
+the anchored node contains the alias (`a: &x {b: *x}`) | `Recursive alias "*x"`
+expanding the alias would exceed [maxAliasExpansion](#maxAliasExpansion); applies to every following alias, reported once | `Alias expansion limit of N nodes exceeded`
+
+With `sourceMap: true` the element at an alias position gets the position of the alias, while its
+descendants keep the positions of the anchored content.
+
+Merge keys (`<<: *base`) are a YAML 1.1 type and aren't supported: `<<` is an ordinary key.
+Anchors and aliases aren't preserved when generating YAML from ApiDOM.
 
 ## Usage
 

@@ -165,6 +165,83 @@ describe('YamlReferenceManager', function () {
     });
   });
 
+  context('alias expansion limit', function () {
+    // mapping('x') consists of 3 YAML nodes: the mapping and two scalars
+    specify('should default to 10 000 nodes', function () {
+      assert.strictEqual(new YamlReferenceManager().maxAliasExpansion, 10000);
+    });
+
+    specify('should resolve aliases up to the limit', function () {
+      const referenceManager = new YamlReferenceManager({ maxAliasExpansion: 6 });
+      referenceManager.addAnchor(mapping('x'));
+
+      referenceManager.resolveAlias(alias('x'));
+      const resolved = referenceManager.resolveAlias(alias('x'));
+
+      assert.strictEqual(resolved.type, 'mapping');
+    });
+
+    specify('should throw once the limit is exceeded', function () {
+      const referenceManager = new YamlReferenceManager({ maxAliasExpansion: 5 });
+      referenceManager.addAnchor(mapping('x'));
+      referenceManager.resolveAlias(alias('x'));
+      const error = captureError(() => referenceManager.resolveAlias(alias('x')));
+
+      assert.strictEqual(error.reason, 'limit');
+      assert.strictEqual(error.message, 'Alias expansion limit of 5 nodes exceeded');
+    });
+
+    specify('should keep throwing for every following alias', function () {
+      const referenceManager = new YamlReferenceManager({ maxAliasExpansion: 5 });
+      referenceManager.addAnchor(mapping('x'));
+      referenceManager.addAnchor(scalar('1', 'y'));
+      referenceManager.resolveAlias(alias('x'));
+      captureError(() => referenceManager.resolveAlias(alias('x')));
+      // a scalar alias would still fit the limit, but expansion stays stopped
+      const error = captureError(() => referenceManager.resolveAlias(alias('y')));
+
+      assert.strictEqual(error.reason, 'limit');
+    });
+
+    specify('should count nodes added by nested aliases', function () {
+      const referenceManager = new YamlReferenceManager({ maxAliasExpansion: 9 });
+      referenceManager.addAnchor(mapping('x'));
+      const nested = new YamlSequence({
+        // contains an expanded alias of x: 1 + 3 + 3 nodes
+        children: [referenceManager.resolveAlias(alias('x')), mapping('z')],
+        anchor: new YamlAnchor({ name: '&y' }),
+        style: YamlStyle.Explicit,
+        styleGroup: YamlStyleGroup.Flow,
+      });
+      referenceManager.addAnchor(nested);
+      // 3 nodes so far; *y adds 7 more
+      const error = captureError(() => referenceManager.resolveAlias(alias('y')));
+
+      assert.strictEqual(error.reason, 'limit');
+    });
+
+    specify('should be disabled by -1', function () {
+      const referenceManager = new YamlReferenceManager({ maxAliasExpansion: -1 });
+      referenceManager.addAnchor(mapping('x'));
+
+      for (let i = 0; i < 100; i += 1) {
+        referenceManager.resolveAlias(alias('x'));
+      }
+    });
+
+    specify('should be reset between documents', function () {
+      const referenceManager = new YamlReferenceManager({ maxAliasExpansion: 3 });
+      referenceManager.addAnchor(mapping('x'));
+      referenceManager.resolveAlias(alias('x'));
+      captureError(() => referenceManager.resolveAlias(alias('x')));
+      referenceManager.reset();
+      referenceManager.addAnchor(mapping('x'));
+      const resolved = referenceManager.resolveAlias(alias('x'));
+
+      assert.strictEqual(resolved.type, 'mapping');
+    });
+  });
+
   context('reset', function () {
     specify('should forget anchors of the previous document', function () {
       const referenceManager = new YamlReferenceManager();

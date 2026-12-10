@@ -62,6 +62,7 @@ export {
   formatBlockFolded,
 } from './yaml/schemas/canonical-format.ts';
 export { default as YamlReferenceManager } from './yaml/anchors-aliases/ReferenceManager.ts';
+export type { ReferenceManagerOptions as YamlReferenceManagerOptions } from './yaml/anchors-aliases/ReferenceManager.ts';
 export {
   isAlias as isYamlAlias,
   isAnchor as isYamlAnchor,

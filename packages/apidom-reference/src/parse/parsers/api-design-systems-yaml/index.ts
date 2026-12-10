@@ -16,7 +16,13 @@ export type { default as File, FileOptions } from '../../../File.ts';
 /**
  * @public
  */
-export interface APIDesignSystemsYAMLParserOptions extends Omit<ParserOptions, 'name'> {}
+export interface APIDesignSystemsYAMLParserOptions extends Omit<ParserOptions, 'name'> {
+  /**
+   * Maximum number of YAML nodes that alias expansion may add to a document;
+   * `-1` disables the limit. Defaults to 10 000.
+   */
+  readonly maxAliasExpansion?: number;
+}
 
 /**
  * @public
@@ -24,10 +30,22 @@ export interface APIDesignSystemsYAMLParserOptions extends Omit<ParserOptions, '
 class APIDesignSystemsYAMLParser extends Parser {
   public refractorOpts!: object;
 
+  /**
+   * Maximum number of YAML nodes that alias expansion may add to a document;
+   * `-1` disables the limit. Defaults to 10 000.
+   */
+  public maxAliasExpansion?: number;
+
   constructor(options?: APIDesignSystemsYAMLParserOptions) {
-    const { fileExtensions = [], mediaTypes = ADSMediaTypes, ...rest } = options ?? {};
+    const {
+      fileExtensions = [],
+      maxAliasExpansion,
+      mediaTypes = ADSMediaTypes,
+      ...rest
+    } = options ?? {};
 
     super({ ...rest, name: 'api-design-systems-yaml', fileExtensions, mediaTypes });
+    this.maxAliasExpansion = maxAliasExpansion;
   }
 
   async canParse(file: File): Promise<boolean> {
@@ -47,7 +65,7 @@ class APIDesignSystemsYAMLParser extends Parser {
     const source = file.toString();
 
     try {
-      const parserOpts = pick(['sourceMap', 'refractorOpts'], this);
+      const parserOpts = pick(['sourceMap', 'maxAliasExpansion', 'refractorOpts'], this);
       return await parse(source, parserOpts);
     } catch (error: unknown) {
       throw new ParserError(`Error parsing "${file.uri}"`, { cause: error });

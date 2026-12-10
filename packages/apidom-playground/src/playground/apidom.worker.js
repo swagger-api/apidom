@@ -43,6 +43,9 @@ const parser = new ApiDOMParser()
   .use(jsonSchema202012AdapterJson)
   .use(jsonSchema202012AdapterYaml);
 
+const bigIntReplacer = (key, value) =>
+  typeof value === 'bigint' ? JSON.rawJSON(value.toString()) : value;
+
 /* eslint-disable */
 const service = {
   async parse(source, { mediaType }) {
@@ -50,7 +53,7 @@ const service = {
     const parseResult = await parser.parse(source, { sourceMap: true, mediaType });
     const refract = dehydrate(parseResult, namespace);
 
-    return JSON.stringify(refract, undefined, 2);
+    return JSON.stringify(refract, bigIntReplacer, 2);
   },
 
   async readFile(uri) {
@@ -82,7 +85,7 @@ const service = {
     }
     // dehydrate
     const refract = dehydrate(dereferenced, namespace);
-    return { dereferenced: JSON.stringify(refract, undefined, 2), interpreter };
+    return { dereferenced: JSON.stringify(refract, bigIntReplacer, 2), interpreter };
   },
 };
 

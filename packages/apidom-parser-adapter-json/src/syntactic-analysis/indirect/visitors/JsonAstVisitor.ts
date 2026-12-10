@@ -25,6 +25,7 @@ import {
   BooleanElement,
   NullElement,
   NumberElement,
+  parseNumberLiteral,
   StringElement,
   AnnotationElement,
   isParseResultElement,
@@ -155,7 +156,7 @@ class JsonAstVisitor {
   }
 
   public number(node: JsonNumber): NumberElement {
-    const element = new NumberElement(Number(node.value));
+    const element = new NumberElement(parseNumberLiteral(node.value));
     this.maybeAddSourceMap(node, element);
     return element;
   }

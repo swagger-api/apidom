@@ -122,6 +122,10 @@ const specOperationBindingPriorityType = fs
   .readFileSync(path.join(bindingsPath, 'amqp-operation-binding-priority-type.yaml'))
   .toString();
 
+const specOperationBindingPriorityInt64 = fs
+  .readFileSync(path.join(bindingsPath, 'amqp-operation-binding-priority-int64.yaml'))
+  .toString();
+
 const specOperationBindingMandatoryType = fs
   .readFileSync(path.join(bindingsPath, 'amqp-operation-binding-mandatory-type.yaml'))
   .toString();
@@ -923,5 +927,17 @@ describe('asyncapi AMQP bindings test', function () {
       },
     ];
     assert.deepEqual(result, expected);
+  });
+
+  it("amqp operation binding - 'priority' field outside the safe integer range (0.1.0)", async function () {
+    const doc: TextDocument = TextDocument.create(
+      'foo://bar/amqp-operation-binding-priority-int64.yaml',
+      'yaml',
+      0,
+      specOperationBindingPriorityInt64,
+    );
+
+    const result = await languageService.doValidation(doc, validationContext);
+    assert.deepEqual(result, []);
   });
 });

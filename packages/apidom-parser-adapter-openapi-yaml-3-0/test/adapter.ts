@@ -3,8 +3,22 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assert, expect } from 'chai';
 import dedent from 'dedent';
-import { isParseResultElement, sexprs, hasElementSourceMap } from '@swagger-api/apidom-core';
-import { isOpenApi3_0Element } from '@swagger-api/apidom-ns-openapi-3-0';
+import {
+  isParseResultElement,
+  isStringElement,
+  sexprs,
+  hasElementSourceMap,
+  toValue,
+  Element,
+} from '@swagger-api/apidom-core';
+import {
+  isOpenApi3_0Element,
+  isOperationElement,
+  isParameterElement,
+  isResponseElement,
+  isSchemaElement,
+  OpenApi3_0Element,
+} from '@swagger-api/apidom-ns-openapi-3-0';
 
 import * as adapter from '../src/adapter.ts';
 
@@ -114,6 +128,89 @@ describe('adapter', function () {
       assert.isFalse(adapter.detectionRegExp.test('openapi: 3.01.0'));
       assert.isFalse(adapter.detectionRegExp.test('openapi: 3.0.01'));
       assert.isFalse(adapter.detectionRegExp.test('openapi: 3.0.1-rc1'));
+    });
+  });
+
+  context('given definition using YAML anchors and aliases', function () {
+    const anchorsAliasesSpec = fs
+      .readFileSync(path.join(__dirname, 'fixtures', 'openapi-3-0-anchors-aliases.yaml'))
+      .toString();
+    const at = (element: Element | undefined, ...keys: (string | number)[]): Element | undefined =>
+      // @ts-ignore
+      keys.reduce((acc, key) => acc?.get(key), element);
+
+    specify('should parse without annotations', async function () {
+      const parseResult = await adapter.parse(anchorsAliasesSpec);
+
+      assert.isTrue(isOpenApi3_0Element(parseResult.api));
+      assert.lengthOf(parseResult.annotations, 0);
+    });
+
+    specify('should resolve aliased descriptions and summaries', async function () {
+      const parseResult = await adapter.parse(anchorsAliasesSpec);
+      const paths = at(parseResult.api, 'paths');
+      const descriptions = [
+        ['/accounts', 'get', '200', 'Successful response'],
+        ['/accounts', 'get', '400', 'Bad request'],
+        ['/accounts', 'post', '201', 'Successful response'],
+        ['/accounts', 'post', '400', 'Bad request'],
+        ['/accounts/{id}', 'get', '200', 'Successful response'],
+        ['/accounts/{id}', 'get', '400', 'Bad request'],
+        ['/accounts/{id}', 'delete', '204', 'Successful response'],
+        ['/accounts/{id}', 'delete', '400', 'Bad request'],
+      ];
+
+      descriptions.forEach(([pathTemplate, method, status, expected]) => {
+        const operation = at(paths, pathTemplate, method);
+        const response = at(operation, 'responses', status);
+        const description = at(response, 'description');
+
+        assert.isTrue(isOperationElement(operation));
+        assert.isTrue(isResponseElement(response), `${pathTemplate} ${method} ${status}`);
+        assert.isTrue(isStringElement(description));
+        assert.strictEqual(toValue(description), expected);
+      });
+      assert.strictEqual(toValue(at(paths, '/accounts/{id}', 'get', 'summary')), 'List accounts');
+    });
+
+    specify('should refract aliased Schema Objects into SchemaElement', async function () {
+      const parseResult = await adapter.parse(anchorsAliasesSpec);
+      const paths = at(parseResult.api, 'paths');
+      const json = ['content', 'application/json', 'schema'];
+      const schemas = [
+        at(paths, '/accounts', 'get', 'responses', '200', ...json),
+        at(paths, '/accounts', 'post', 'requestBody', ...json),
+        at(paths, '/accounts', 'post', 'responses', '201', ...json),
+        at(paths, '/accounts/{id}', 'get', 'responses', '200', ...json),
+      ];
+      const expected = { type: 'object', properties: { id: { type: 'string' } } };
+
+      schemas.forEach((schema) => {
+        assert.isTrue(isSchemaElement(schema));
+        assert.isTrue(isSchemaElement(at(schema, 'properties', 'id')));
+        assert.deepEqual(toValue(schema), expected);
+      });
+      assert.strictEqual(new Set(schemas).size, schemas.length);
+    });
+
+    specify('should refract aliased Parameter Objects into ParameterElement', async function () {
+      const parseResult = await adapter.parse(anchorsAliasesSpec);
+      const api = parseResult.api as OpenApi3_0Element;
+      const getParameter = at(api, 'paths', '/accounts/{id}', 'get', 'parameters', 0);
+      const deleteParameter = at(api, 'paths', '/accounts/{id}', 'delete', 'parameters', 0);
+
+      assert.isTrue(isParameterElement(getParameter));
+      assert.isTrue(isParameterElement(deleteParameter));
+      assert.notStrictEqual(getParameter, deleteParameter);
+      assert.deepEqual(toValue(deleteParameter), toValue(getParameter));
+      assert.isTrue(isSchemaElement(at(deleteParameter, 'schema')));
+    });
+
+    specify('should honor maxAliasExpansion option', async function () {
+      const parseResult = await adapter.parse(anchorsAliasesSpec, { maxAliasExpansion: 5 });
+
+      assert.isTrue(isOpenApi3_0Element(parseResult.api));
+      assert.deepEqual(parseResult.errors.toValue(), ['Alias expansion limit of 5 nodes exceeded']);
     });
   });
 });

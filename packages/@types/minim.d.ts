@@ -36,6 +36,8 @@ declare module 'minim' {
 
     toValue(): any;
 
+    refract(value: unknown): Element;
+
     getMetaProperty(name: string, value?: any): any;
 
     setMetaProperty(name: string, value: any): void;
@@ -216,6 +218,8 @@ declare module 'minim' {
     [Symbol.iterator](): IterableIterator<any>;
 
     toValue(): any;
+
+    refract(value: unknown): Element;
 
     clone(): ArraySlice;
   }

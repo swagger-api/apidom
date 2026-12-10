@@ -27,7 +27,7 @@ if (contentDescriptor?.set) {
   const { set } = contentDescriptor;
   Object.defineProperty(Element.prototype, 'content', {
     ...contentDescriptor,
-    set(this: Element & { _content: unknown }, value: unknown) {
+    set(this: Element, value: unknown) {
       if (typeof value === 'bigint') {
         // eslint-disable-next-line no-underscore-dangle
         this._content = value;
@@ -38,11 +38,11 @@ if (contentDescriptor?.set) {
   });
 }
 
-const { refract } = Element.prototype as unknown as { refract: (value: unknown) => unknown };
-const refractBigInt = (value: unknown): unknown =>
-  typeof value === 'bigint' ? new NumberElement(value as unknown as number) : refract(value);
-(Element.prototype as unknown as { refract: typeof refractBigInt }).refract = refractBigInt;
-(ArraySlice.prototype as unknown as { refract: typeof refractBigInt }).refract = refractBigInt;
+const { refract } = Element.prototype;
+const refractBigInt = (value: unknown): Element =>
+  typeof value === 'bigint' ? new NumberElement(value) : refract(value);
+Element.prototype.refract = refractBigInt;
+ArraySlice.prototype.refract = refractBigInt;
 
 const { toValue } = NumberElement.prototype;
 NumberElement.prototype.toValue = function toNumberValue(this: NumberElement) {

@@ -60,6 +60,27 @@ const aliasesSuite = (getAdapter: () => Adapter) => {
     ],
     ['redefined anchor', 'a: &x 1\nb: &x 2\nc: *x', { a: 1, b: 2, c: 2 }],
     ['redefined nested anchor', '&x [&x 1, *x]', [1, 1]],
+    ['anchor redefined inside an anchored flow sequence', 'a: &x [&x 1]\nb: *x', { a: [1], b: 1 }],
+    [
+      'anchor redefined inside an anchored flow mapping',
+      'a: &x {k: &x 1}\nb: *x',
+      { a: { k: 1 }, b: 1 },
+    ],
+    [
+      'anchor redefined inside an anchored block mapping',
+      'a: &x\n  k: &x 1\nb: *x',
+      { a: { k: 1 }, b: 1 },
+    ],
+    [
+      'anchor redefined inside an anchored block sequence',
+      'a: &x\n  - &x 1\nb: *x',
+      { a: [1], b: 1 },
+    ],
+    [
+      'collection anchor redefined inside an anchored collection',
+      'a: &x [1, &x [2]]\nb: *x',
+      { a: [1, [2]], b: [2] },
+    ],
     ['tagged anchor', 'a: &x !!str 1\nb: *x', { a: '1', b: '1' }],
     ['anchor on key', '&k a: 1\nb: *k', { a: 1, b: 'a' }],
     ['alias as key', '&k a: 1\n*k : 2', { a: 2 }],
@@ -197,6 +218,29 @@ const aliasesSuite = (getAdapter: () => Adapter) => {
     });
   });
 
+  context('given alias referring to an empty anchored node', function () {
+    specify('should resolve to an empty string and not report an error', async function () {
+      const result = await getAdapter().parse('a: &x\nb: *x');
+
+      assert.deepEqual(toValue(result.result), { a: '', b: '' });
+      assert.lengthOf(result.errors, 0);
+    });
+
+    specify('should resolve when the empty node is tagged first', async function () {
+      const result = await getAdapter().parse('a: !!str &x\nb: *x');
+
+      assert.deepEqual(toValue(result.result), { a: '', b: '' });
+      assert.lengthOf(result.errors, 0);
+    });
+
+    specify('should resolve when the empty node is anchored first', async function () {
+      const result = await getAdapter().parse('a: &x !!str\nb: *x');
+
+      assert.deepEqual(toValue(result.result), { a: '', b: '' });
+      assert.lengthOf(result.errors, 0);
+    });
+  });
+
   context('given alias referring to an anchor from another document', function () {
     specify('should not resolve against anchors of the previous document', async function () {
       const result = await getAdapter().parse('a: &x 1\n---\nb: *x');
@@ -207,6 +251,25 @@ const aliasesSuite = (getAdapter: () => Adapter) => {
         'Only first document within YAML stream will be used. Rest will be discarded.',
       ]);
       assert.lengthOf(result.errors, 0);
+    });
+  });
+
+  context('given a very large number of undefined aliases', function () {
+    specify('should report all of them without exceeding the argument limit', async function () {
+      this.timeout(60000);
+      const count = 200000;
+      const source = Array.from({ length: count }, (_, index) => `k${index}: *u${index}`).join(
+        '\n',
+      );
+
+      const result = await getAdapter().parse(source);
+
+      assert.lengthOf(result.errors, count);
+      assert.strictEqual(result.errors.get(0).toValue(), 'Unresolved alias "*u0"');
+      assert.strictEqual(
+        result.errors.get(count - 1).toValue(),
+        `Unresolved alias "*u${count - 1}"`,
+      );
     });
   });
 

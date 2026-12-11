@@ -9,9 +9,10 @@ import { YamlStyle, YamlStyleGroup } from '../nodes/YamlStyle.ts';
 /**
  * Anchor registry entry. An entry without a node is an open anchor:
  * its node is still being built.
+ * @public
  */
-interface AnchorEntry {
-  readonly node?: YamlNode;
+export interface AnchorEntry {
+  node?: YamlNode;
 }
 
 /**
@@ -66,23 +67,39 @@ class ReferenceManager {
   /**
    * Marks an anchor as open: its node has been entered but is not finished yet.
    * An alias referring to an open anchor is recursive.
+   *
+   * Returns the registry entry of this declaration. Pass it to `addAnchor` to finish the anchor.
    */
-  public openAnchor(name: string): void {
-    this.anchors.set(ReferenceManager.normalizeName(name), {});
+  public openAnchor(name: string): AnchorEntry {
+    const entry: AnchorEntry = {};
+
+    this.anchors.set(ReferenceManager.normalizeName(name), entry);
+
+    return entry;
   }
 
   /**
    * Registers the finished node under the name of its anchor.
    * A redefined anchor replaces the previous one.
+   *
+   * When the entry returned by `openAnchor` is given, only that declaration is completed:
+   * if a nested anchor with the same name was declared in the meantime, it stays
+   * the most recent one and aliases keep resolving to it.
    */
-  public addAnchor(node: YamlNode): void {
+  public addAnchor(node: YamlNode, entry?: AnchorEntry): void {
     if (!isAnchor(node.anchor)) {
       throw new YamlReferenceError('Expected YAML anchor to be attached the the YAML AST node.', {
         node,
       });
     }
 
+    if (entry !== undefined) {
+      entry.node = node; // eslint-disable-line no-param-reassign
+      return;
+    }
+
     this.subtreeSize(node);
+
     this.anchors.set(ReferenceManager.normalizeName(node.anchor.name), { node });
   }
 

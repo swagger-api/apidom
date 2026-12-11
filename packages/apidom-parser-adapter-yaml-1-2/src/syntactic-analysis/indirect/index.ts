@@ -61,7 +61,8 @@ const analyze = (
   });
 
   // annotations from building the YAML AST are emitted together with the rest of annotations
-  astVisitor.annotations.push(...annotations);
+  // spreading into push() would exceed the engine's argument limit for large annotation counts
+  annotations.forEach((annotation) => astVisitor.annotations.push(annotation));
 
   return visit(yamlAst.rootNode, astVisitor, {
     // @ts-ignore

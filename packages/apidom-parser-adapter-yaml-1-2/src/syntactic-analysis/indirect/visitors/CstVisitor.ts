@@ -66,7 +66,10 @@ class CstVisitor {
   }
 
   private static kindNodeToYamlAnchor(node: TreeCursorSyntaxNode): YamlAnchor | undefined {
-    return CstVisitor.anchorNodeToYamlAnchor(node.anchor);
+    // an empty anchored flow node is represented by the anchor token itself
+    const anchorNode = node.type === 'anchor' ? node : node.anchor;
+
+    return CstVisitor.anchorNodeToYamlAnchor(anchorNode);
   }
 
   private static anchorNodeToYamlAnchor(
@@ -115,6 +118,15 @@ class CstVisitor {
   public schema!: any;
 
   public referenceManager!: YamlReferenceManager;
+
+  /**
+   * Anchor entries of the collections being built, innermost last.
+   * Pushed on collection enter and popped on collection leave; `undefined` for unanchored ones.
+   */
+  protected readonly openCollectionAnchors: (
+    | ReturnType<YamlReferenceManager['openAnchor']>
+    | undefined
+  )[] = [];
 
   public sourceMap: boolean = false;
 
@@ -219,6 +231,7 @@ class CstVisitor {
     enter: (node: TreeCursorSyntaxNode): YamlDocument => {
       // anchors are scoped to a single document
       this.referenceManager.reset();
+      this.openCollectionAnchors.length = 0;
       this.processedDocumentCount += 1;
 
       return new YamlDocument(
@@ -472,7 +485,7 @@ class CstVisitor {
   public readonly mapping = {
     leave: (node: YamlMapping): void => {
       // node is complete now that all child edits are applied
-      this.registerAnchor(node);
+      this.closeCollectionAnchor(node);
     },
   };
 
@@ -480,7 +493,7 @@ class CstVisitor {
     leave: (node: YamlSequence): void => {
       node.children = node.children.flat(+Infinity);
       // node is complete now that all child edits are applied
-      this.registerAnchor(node);
+      this.closeCollectionAnchor(node);
     },
   };
 
@@ -683,8 +696,17 @@ class CstVisitor {
   }
 
   private openAnchor(anchor: YamlAnchor | undefined) {
-    if (anchor !== undefined) {
-      this.referenceManager.openAnchor(anchor.name);
+    this.openCollectionAnchors.push(
+      anchor === undefined ? undefined : this.referenceManager.openAnchor(anchor.name),
+    );
+  }
+
+  private closeCollectionAnchor<T extends YamlNode>(node: T) {
+    const entry = this.openCollectionAnchors.pop();
+
+    if (entry !== undefined && node.anchor !== undefined) {
+      // completes only this declaration: a nested anchor with the same name stays the latest one
+      this.referenceManager.addAnchor(node, entry);
     }
   }
 

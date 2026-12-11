@@ -141,6 +141,34 @@ describe('YamlReferenceManager', function () {
 
         assert.strictEqual(resolved.type, 'sequence');
       });
+
+      specify(
+        'should keep a nested anchor with the same name when the outer one is finished',
+        function () {
+          const referenceManager = new YamlReferenceManager();
+          const outerEntry = referenceManager.openAnchor('&x');
+          const innerEntry = referenceManager.openAnchor('&x');
+          referenceManager.addAnchor(scalar('1', 'x'), innerEntry);
+          referenceManager.addAnchor(sequence('x'), outerEntry);
+          const resolved = referenceManager.resolveAlias(alias('x')) as YamlScalar;
+
+          assert.strictEqual(resolved.type, 'scalar');
+          assert.strictEqual(resolved.content, '1');
+        },
+      );
+
+      specify(
+        'should resolve to the outer anchor when it is finished and the inner is not',
+        function () {
+          const referenceManager = new YamlReferenceManager();
+          const outerEntry = referenceManager.openAnchor('&x');
+          referenceManager.openAnchor('&y');
+          referenceManager.addAnchor(sequence('x'), outerEntry);
+          const resolved = referenceManager.resolveAlias(alias('x'));
+
+          assert.strictEqual(resolved.type, 'sequence');
+        },
+      );
     });
 
     context('given an alias without a registered anchor', function () {

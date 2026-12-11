@@ -1,4 +1,5 @@
-const SCHEMA_COUNT = 40;
+// keeps the aliased document under the default alias expansion limit (10000 nodes)
+const DEFAULT_SCHEMA_COUNT = 20;
 const METHODS = ['get', 'put', 'post', 'patch', 'delete'];
 
 const indent = (text: string, spaces: number) =>
@@ -28,8 +29,14 @@ const schemaBody = (index: number) =>
  * Generates the same OpenAPI document in two shapes: schemas referenced
  * via YAML aliases, or with every alias replaced by the schema body.
  */
-const generateAliasesSource = ({ expanded }: { expanded: boolean }): string => {
-  const indices = Array.from({ length: SCHEMA_COUNT }, (_, index) => index);
+const generateAliasesSource = ({
+  expanded,
+  schemaCount = DEFAULT_SCHEMA_COUNT,
+}: {
+  expanded: boolean;
+  schemaCount?: number;
+}): string => {
+  const indices = Array.from({ length: schemaCount }, (_, index) => index);
 
   const schemas = indices
     .map((index) =>

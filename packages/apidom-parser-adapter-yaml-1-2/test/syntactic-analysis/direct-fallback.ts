@@ -1,17 +1,13 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { assert } from 'chai';
 import { toValue } from '@swagger-api/apidom-core';
 
 import lexicalAnalysis from '../../src/lexical-analysis/node.ts';
 import directAnalysis, { FallbackNeeded } from '../../src/syntactic-analysis/direct/index.ts';
 import { parse } from '../../src/adapter-node.ts';
+import generateAliasesSource from '../perf/generate-aliases-source.ts';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const fixturesPath = path.join(__dirname, '..', 'perf', 'fixtures');
-const aliases = fs.readFileSync(path.join(fixturesPath, 'data-aliases.yaml')).toString();
-const expanded = fs.readFileSync(path.join(fixturesPath, 'data-aliases-expanded.yaml')).toString();
+const aliases = generateAliasesSource({ expanded: false });
+const expanded = generateAliasesSource({ expanded: true });
 
 describe('syntactic analysis', function () {
   context('given document without anchors and aliases', function () {

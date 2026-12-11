@@ -1,14 +1,10 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import Benchmark from 'benchmark';
 import type { Event, Deferred } from 'benchmark';
 
 import { parse } from '../../src/adapter-node.ts';
+import generateAliasesSource from './generate-aliases-source.ts';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const fixturePath = path.join(__dirname, 'fixtures/data-aliases.yaml');
-const source = fs.readFileSync(fixturePath).toString();
+const source = generateAliasesSource({ expanded: false });
 
 const options = {
   name: 'parse-aliases',

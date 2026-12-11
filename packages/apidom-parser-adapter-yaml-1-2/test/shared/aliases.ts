@@ -45,6 +45,27 @@ const aliasesSuite = (getAdapter: () => Adapter) => {
     ],
     ['redefined anchor', 'a: &x 1\nb: &x 2\nc: *x', { a: 1, b: 2, c: 2 }],
     ['redefined nested anchor', '&x [&x 1, *x]', [1, 1]],
+    ['anchor redefined inside an anchored flow sequence', 'a: &x [&x 1]\nb: *x', { a: [1], b: 1 }],
+    [
+      'anchor redefined inside an anchored flow mapping',
+      'a: &x {k: &x 1}\nb: *x',
+      { a: { k: 1 }, b: 1 },
+    ],
+    [
+      'anchor redefined inside an anchored block mapping',
+      'a: &x\n  k: &x 1\nb: *x',
+      { a: { k: 1 }, b: 1 },
+    ],
+    [
+      'anchor redefined inside an anchored block sequence',
+      'a: &x\n  - &x 1\nb: *x',
+      { a: [1], b: 1 },
+    ],
+    [
+      'collection anchor redefined inside an anchored collection',
+      'a: &x [1, &x [2]]\nb: *x',
+      { a: [1, [2]], b: [2] },
+    ],
     ['tagged anchor', 'a: &x !!str 1\nb: *x', { a: '1', b: '1' }],
     ['anchor on key', '&k a: 1\nb: *k', { a: 1, b: 'a' }],
     ['alias as key', '&k a: 1\n*k : 2', { a: 2 }],

@@ -52,6 +52,29 @@ const aliasesSuite = (getAdapter: () => Adapter) => {
     });
   });
 
+  context('given alias referring to an empty anchored node', function () {
+    specify('should resolve the alias without reporting an error', async function () {
+      const result = await getAdapter().parse('a: &x\nb: *x');
+
+      assert.deepEqual(toValue(result.result), { a: '', b: '' });
+      assert.lengthOf(result.errors, 0);
+    });
+
+    specify('should resolve the alias when the empty node is tagged first', async function () {
+      const result = await getAdapter().parse('a: !!str &x\nb: *x');
+
+      assert.deepEqual(toValue(result.result), { a: '', b: '' });
+      assert.lengthOf(result.errors, 0);
+    });
+
+    specify('should resolve the alias when the empty node is anchored first', async function () {
+      const result = await getAdapter().parse('a: &x !!str\nb: *x');
+
+      assert.deepEqual(toValue(result.result), { a: '', b: '' });
+      assert.lengthOf(result.errors, 0);
+    });
+  });
+
   context('given alias referring to an anchor from another document', function () {
     specify('should not resolve against anchors of the previous document', async function () {
       const result = await getAdapter().parse('a: &x 1\n---\nb: *x');

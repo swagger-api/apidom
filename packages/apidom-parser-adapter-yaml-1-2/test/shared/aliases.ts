@@ -65,6 +65,25 @@ const aliasesSuite = (getAdapter: () => Adapter) => {
     });
   });
 
+  context('given a very large number of undefined aliases', function () {
+    specify('should report all of them without exceeding the argument limit', async function () {
+      this.timeout(60000);
+      const count = 200000;
+      const source = Array.from({ length: count }, (_, index) => `k${index}: *u${index}`).join(
+        '\n',
+      );
+
+      const result = await getAdapter().parse(source);
+
+      assert.lengthOf(result.errors, count);
+      assert.strictEqual(result.errors.get(0).toValue(), 'Unresolved alias "*u0"');
+      assert.strictEqual(
+        result.errors.get(count - 1).toValue(),
+        `Unresolved alias "*u${count - 1}"`,
+      );
+    });
+  });
+
   context('given undefined alias and sourceMap=true', function () {
     specify('should assign alias position to the value and the annotation', async function () {
       const result = await getAdapter().parse('b: *x', { sourceMap: true });

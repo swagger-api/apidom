@@ -35,7 +35,8 @@ const analyze = (cst: Tree, { sourceMap = false } = {}): ParseResultElement => {
   const yamlAst = visit(rootNode, cstVisitor, {
     // @ts-ignore
     keyMap: cstKeyMap,
-    nodePredicate: isCstNode,
+    // nodes produced by alias resolution are finished YAML AST nodes; they're not traversed again
+    nodePredicate: (node: unknown) => isCstNode(node) && !cstVisitor.isAliasExpansion(node),
     state: {
       schema,
       sourceMap,

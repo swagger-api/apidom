@@ -33,7 +33,7 @@ const parsers: [string, (options?: { maxAliasExpansion?: number }) => YamlParser
   ['YAMLParser', (options) => new YAMLParser(options)],
 ];
 
-// expanding both aliases adds 2 * 4 YAML nodes
+// expanding both aliases adds 2 * 8 YAML AST nodes (sequence, scalars and punctuation)
 const data = 'a: &a [1, 2, 3]\nb: [*a, *a]';
 const limitMessage = 'Alias expansion limit of 4 nodes exceeded';
 

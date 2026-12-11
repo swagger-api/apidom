@@ -17,7 +17,7 @@ export type { default as File, FileOptions } from '../../../File.ts';
  */
 export interface YAMLParserOptions extends Omit<ParserOptions, 'name'> {
   /**
-   * Maximum number of YAML nodes that alias expansion may add to a document;
+   * Maximum number of YAML AST nodes that alias expansion may add to a document;
    * `-1` disables the limit. Defaults to 10 000.
    */
   readonly maxAliasExpansion?: number;
@@ -30,7 +30,7 @@ class YAML1Parser extends Parser {
   public refractorOpts!: object;
 
   /**
-   * Maximum number of YAML nodes that alias expansion may add to a document;
+   * Maximum number of YAML AST nodes that alias expansion may add to a document;
    * `-1` disables the limit. Defaults to 10 000.
    */
   public maxAliasExpansion?: number;

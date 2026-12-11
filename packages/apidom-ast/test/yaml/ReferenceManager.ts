@@ -3,6 +3,7 @@ import { assert } from 'chai';
 import {
   YamlAlias,
   YamlAnchor,
+  YamlComment,
   YamlKeyValuePair,
   YamlMapping,
   YamlSequence,
@@ -194,13 +195,13 @@ describe('YamlReferenceManager', function () {
   });
 
   context('alias expansion limit', function () {
-    // mapping('x') consists of 3 YAML nodes: the mapping and two scalars
+    // mapping('x') consists of 4 YAML AST nodes: the mapping, the key-value pair and two scalars
     specify('should default to 10 000 nodes', function () {
       assert.strictEqual(new YamlReferenceManager().maxAliasExpansion, 10000);
     });
 
     specify('should resolve aliases up to the limit', function () {
-      const referenceManager = new YamlReferenceManager({ maxAliasExpansion: 6 });
+      const referenceManager = new YamlReferenceManager({ maxAliasExpansion: 8 });
       referenceManager.addAnchor(mapping('x'));
 
       referenceManager.resolveAlias(alias('x'));
@@ -210,17 +211,17 @@ describe('YamlReferenceManager', function () {
     });
 
     specify('should throw once the limit is exceeded', function () {
-      const referenceManager = new YamlReferenceManager({ maxAliasExpansion: 5 });
+      const referenceManager = new YamlReferenceManager({ maxAliasExpansion: 7 });
       referenceManager.addAnchor(mapping('x'));
       referenceManager.resolveAlias(alias('x'));
       const error = captureError(() => referenceManager.resolveAlias(alias('x')));
 
       assert.strictEqual(error.reason, 'limit');
-      assert.strictEqual(error.message, 'Alias expansion limit of 5 nodes exceeded');
+      assert.strictEqual(error.message, 'Alias expansion limit of 7 nodes exceeded');
     });
 
     specify('should keep throwing for every following alias', function () {
-      const referenceManager = new YamlReferenceManager({ maxAliasExpansion: 5 });
+      const referenceManager = new YamlReferenceManager({ maxAliasExpansion: 7 });
       referenceManager.addAnchor(mapping('x'));
       referenceManager.addAnchor(scalar('1', 'y'));
       referenceManager.resolveAlias(alias('x'));
@@ -232,17 +233,17 @@ describe('YamlReferenceManager', function () {
     });
 
     specify('should count nodes added by nested aliases', function () {
-      const referenceManager = new YamlReferenceManager({ maxAliasExpansion: 9 });
+      const referenceManager = new YamlReferenceManager({ maxAliasExpansion: 12 });
       referenceManager.addAnchor(mapping('x'));
       const nested = new YamlSequence({
-        // contains an expanded alias of x: 1 + 3 + 3 nodes
+        // contains an expanded alias of x: 1 + 4 + 4 nodes
         children: [referenceManager.resolveAlias(alias('x')), mapping('z')],
         anchor: new YamlAnchor({ name: '&y' }),
         style: YamlStyle.Explicit,
         styleGroup: YamlStyleGroup.Flow,
       });
       referenceManager.addAnchor(nested);
-      // 3 nodes so far; *y adds 7 more
+      // 4 nodes so far; *y adds 9 more
       const error = captureError(() => referenceManager.resolveAlias(alias('y')));
 
       assert.strictEqual(error.reason, 'limit');
@@ -257,8 +258,25 @@ describe('YamlReferenceManager', function () {
       }
     });
 
+    specify('should count comments within the anchored node', function () {
+      const referenceManager = new YamlReferenceManager({ maxAliasExpansion: 7 });
+      referenceManager.addAnchor(
+        new YamlSequence({
+          // an empty sequence holding 3 comments: 4 YAML AST nodes
+          children: Array.from({ length: 3 }, () => new YamlComment({ content: '# c' })),
+          anchor: new YamlAnchor({ name: '&x' }),
+          style: YamlStyle.Explicit,
+          styleGroup: YamlStyleGroup.Flow,
+        }),
+      );
+      referenceManager.resolveAlias(alias('x'));
+      const error = captureError(() => referenceManager.resolveAlias(alias('x')));
+
+      assert.strictEqual(error.reason, 'limit');
+    });
+
     specify('should be reset between documents', function () {
-      const referenceManager = new YamlReferenceManager({ maxAliasExpansion: 3 });
+      const referenceManager = new YamlReferenceManager({ maxAliasExpansion: 4 });
       referenceManager.addAnchor(mapping('x'));
       referenceManager.resolveAlias(alias('x'));
       captureError(() => referenceManager.resolveAlias(alias('x')));

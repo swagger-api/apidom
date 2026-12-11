@@ -58,7 +58,7 @@ This adapter exposes an instance of [base ApiDOM namespace](https://github.com/s
 Option | Type | Default | Description
 --- | --- | --- | ---
 <a name="sourceMap"></a>`sourceMap` | `Boolean` | `false` | Indicate whether to generate source maps.
-<a name="maxAliasExpansion"></a>`maxAliasExpansion` | `Number` | `10000` | Maximum number of YAML nodes (scalars, mappings, sequences) that [alias expansion](#anchors-and-aliases) may add to a document. `-1` disables the limit.
+<a name="maxAliasExpansion"></a>`maxAliasExpansion` | `Number` | `10000` | Maximum number of YAML AST nodes, including key-value pairs, comments and punctuation, that [alias expansion](#anchors-and-aliases) may add to a document. `-1` disables the limit.
 
 All unrecognized arbitrary options will be ignored.
 

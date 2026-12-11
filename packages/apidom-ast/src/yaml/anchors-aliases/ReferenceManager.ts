@@ -20,8 +20,8 @@ export interface AnchorEntry {
  */
 export interface ReferenceManagerOptions {
   /**
-   * Maximum number of YAML nodes (scalars, mappings, sequences) that alias expansion
-   * may add to a single YAML document. `-1` disables the limit.
+   * Maximum number of YAML AST nodes, including key-value pairs, comments and punctuation,
+   * that alias expansion may add to a single YAML document. `-1` disables the limit.
    */
   readonly maxAliasExpansion?: number;
 }
@@ -40,7 +40,7 @@ class ReferenceManager {
   protected readonly anchors: Map<string, AnchorEntry> = new Map();
 
   /**
-   * Number of YAML nodes added by alias expansion so far.
+   * Number of YAML AST nodes added by alias expansion so far.
    */
   protected expandedNodeCount = 0;
 
@@ -171,13 +171,14 @@ class ReferenceManager {
   }
 
   /**
-   * Number of YAML nodes (scalars, mappings, sequences) within the subtree, the node included.
+   * Number of YAML AST nodes within the subtree, the node included.
+   * Non-semantic nodes such as comments count too: they are traversed again for every alias.
    */
   protected subtreeSize(node: Node): number {
     const cached = this.subtreeSizes.get(node);
     if (cached !== undefined) return cached;
 
-    let size = node instanceof YamlNode ? 1 : 0;
+    let size = 1;
     for (const child of node.children) {
       if (child instanceof Node) {
         size += this.subtreeSize(child);

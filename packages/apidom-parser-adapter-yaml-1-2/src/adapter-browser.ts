@@ -34,8 +34,8 @@ export const detect = async (source: string): Promise<boolean> => {
 export interface ParseFunctionOptions {
   sourceMap?: boolean;
   /**
-   * Maximum number of YAML nodes (scalars, mappings, sequences) that alias expansion may add
-   * to a document. Aliases over the limit are kept as their text and reported. `-1` disables the limit.
+   * Maximum number of YAML AST nodes, including key-value pairs, comments and punctuation,
+   * that alias expansion may add to a document. Aliases over the limit are kept as their text and reported. `-1` disables the limit.
    * @defaultValue 10000
    */
   maxAliasExpansion?: number;

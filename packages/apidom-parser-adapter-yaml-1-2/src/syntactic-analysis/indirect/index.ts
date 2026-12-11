@@ -22,7 +22,7 @@ export type Tree = WebTree | NodeTree;
 export interface SyntacticAnalysisOptions {
   sourceMap?: boolean;
   /**
-   * Maximum number of YAML nodes that alias expansion may add to a document; `-1` disables the limit.
+   * Maximum number of YAML AST nodes that alias expansion may add to a document; `-1` disables the limit.
    * Defaults to 10 000.
    */
   maxAliasExpansion?: number;

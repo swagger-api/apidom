@@ -274,9 +274,10 @@ const aliasesSuite = (getAdapter: () => Adapter) => {
   });
 
   context('given alias expansion over the limit', function () {
-    // 3 levels expand to 10 * 11 + 10 * 111 = 1220 nodes
+    // a flow sequence of n items has 2n + 2 YAML AST nodes: itself, the items, brackets and commas
+    // 3 levels expand to 10 * 22 + 10 * 232 = 2540 nodes
     specify('should expand aliases up to the limit', async function () {
-      const result = await getAdapter().parse(billionLaughs(3), { maxAliasExpansion: 1220 });
+      const result = await getAdapter().parse(billionLaughs(3), { maxAliasExpansion: 2540 });
       const c = toValue((result.result as ObjectElement).get('c')) as string[][][];
 
       assert.lengthOf(result.annotations, 0);
@@ -285,10 +286,10 @@ const aliasesSuite = (getAdapter: () => Adapter) => {
     });
 
     specify('should keep over-limit aliases as text and report an error once', async function () {
-      const result = await getAdapter().parse(billionLaughs(3), { maxAliasExpansion: 1219 });
+      const result = await getAdapter().parse(billionLaughs(3), { maxAliasExpansion: 2539 });
       const c = toValue((result.result as ObjectElement).get('c')) as unknown[];
 
-      assert.deepEqual(errorMessages(result), ['Alias expansion limit of 1219 nodes exceeded']);
+      assert.deepEqual(errorMessages(result), ['Alias expansion limit of 2539 nodes exceeded']);
       assert.lengthOf(result.annotations, 1);
       // the last alias crosses the limit
       assert.deepEqual(c[8], toValue((result.result as ObjectElement).get('b')));
@@ -296,11 +297,12 @@ const aliasesSuite = (getAdapter: () => Adapter) => {
     });
 
     specify('should not expand any alias after the limit is exceeded', async function () {
+      // *a adds 8 nodes, *b would add 1
       const source = 'a: &a [1, 2, 3]\nb: &b 1\nc: [*a, *a, *b]';
-      const result = await getAdapter().parse(source, { maxAliasExpansion: 5 });
+      const result = await getAdapter().parse(source, { maxAliasExpansion: 9 });
 
       assert.deepEqual(toValue(result.result), { a: [1, 2, 3], b: 1, c: [[1, 2, 3], '*a', '*b'] });
-      assert.deepEqual(errorMessages(result), ['Alias expansion limit of 5 nodes exceeded']);
+      assert.deepEqual(errorMessages(result), ['Alias expansion limit of 9 nodes exceeded']);
     });
 
     specify('should bound billion laughs with the default limit', async function () {
@@ -319,9 +321,19 @@ const aliasesSuite = (getAdapter: () => Adapter) => {
       assert.deepEqual(d[9][9][9], Array(10).fill('x'));
     });
 
+    specify('should count comments within anchored nodes', async function () {
+      // an empty flow sequence holding 1000 comments, aliased 10 times
+      const comments = Array(1000).fill('  # comment').join('\n');
+      const aliases = Array(10).fill('*a').join(', ');
+      const source = `a: &a [\n${comments}\n]\nb: [${aliases}]`;
+      const result = await getAdapter().parse(source);
+
+      assert.deepEqual(errorMessages(result), ['Alias expansion limit of 10000 nodes exceeded']);
+    });
+
     specify('should report the limit at the alias crossing it', async function () {
       const source = 'a: &a [1, 2, 3]\nb: [*a, *a]';
-      const result = await getAdapter().parse(source, { maxAliasExpansion: 4, sourceMap: true });
+      const result = await getAdapter().parse(source, { maxAliasExpansion: 8, sourceMap: true });
       const annotation = result.errors.get(0);
 
       assert.deepEqual(position(annotation), [1, 8, 24, 1, 10, 26]);

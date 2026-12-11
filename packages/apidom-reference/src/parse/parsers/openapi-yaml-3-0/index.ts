@@ -19,7 +19,7 @@ export type { default as File, FileOptions } from '../../../File.ts';
 /* eslint-disable @typescript-eslint/naming-convention */
 export interface OpenAPIYAML3_0ParserOptions extends Omit<ParserOptions, 'name'> {
   /**
-   * Maximum number of YAML nodes that alias expansion may add to a document;
+   * Maximum number of YAML AST nodes that alias expansion may add to a document;
    * `-1` disables the limit. Defaults to 10 000.
    */
   readonly maxAliasExpansion?: number;
@@ -32,7 +32,7 @@ class OpenAPIYAML3_0Parser extends Parser {
   public refractorOpts!: object;
 
   /**
-   * Maximum number of YAML nodes that alias expansion may add to a document;
+   * Maximum number of YAML AST nodes that alias expansion may add to a document;
    * `-1` disables the limit. Defaults to 10 000.
    */
   public maxAliasExpansion?: number;

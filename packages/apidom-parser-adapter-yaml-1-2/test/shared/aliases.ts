@@ -182,6 +182,29 @@ const aliasesSuite = (getAdapter: () => Adapter) => {
     });
   });
 
+  context('given alias referring to an empty anchored node', function () {
+    specify('should recognize the anchor and not report an error', async function () {
+      const result = await getAdapter().parse('a: &x\nb: *x');
+
+      assert.deepEqual(toValue(result.result), { a: '', b: '*x' });
+      assert.lengthOf(result.errors, 0);
+    });
+
+    specify('should recognize the anchor when the empty node is tagged first', async function () {
+      const result = await getAdapter().parse('a: !!str &x\nb: *x');
+
+      assert.deepEqual(toValue(result.result), { a: '', b: '*x' });
+      assert.lengthOf(result.errors, 0);
+    });
+
+    specify('should recognize the anchor when the empty node is anchored first', async function () {
+      const result = await getAdapter().parse('a: &x !!str\nb: *x');
+
+      assert.deepEqual(toValue(result.result), { a: '', b: '*x' });
+      assert.lengthOf(result.errors, 0);
+    });
+  });
+
   context('given alias referring to an anchor from another document', function () {
     specify('should not resolve against anchors of the previous document', async function () {
       const result = await getAdapter().parse('a: &x 1\n---\nb: *x');
@@ -192,6 +215,25 @@ const aliasesSuite = (getAdapter: () => Adapter) => {
         'Only first document within YAML stream will be used. Rest will be discarded.',
       ]);
       assert.lengthOf(result.errors, 0);
+    });
+  });
+
+  context('given a very large number of undefined aliases', function () {
+    specify('should report all of them without exceeding the argument limit', async function () {
+      this.timeout(60000);
+      const count = 200000;
+      const source = Array.from({ length: count }, (_, index) => `k${index}: *u${index}`).join(
+        '\n',
+      );
+
+      const result = await getAdapter().parse(source);
+
+      assert.lengthOf(result.errors, count);
+      assert.strictEqual(result.errors.get(0).toValue(), 'Unresolved alias "*u0"');
+      assert.strictEqual(
+        result.errors.get(count - 1).toValue(),
+        `Unresolved alias "*u${count - 1}"`,
+      );
     });
   });
 

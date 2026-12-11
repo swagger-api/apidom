@@ -66,7 +66,10 @@ class CstVisitor {
   }
 
   private static kindNodeToYamlAnchor(node: TreeCursorSyntaxNode): YamlAnchor | undefined {
-    return CstVisitor.anchorNodeToYamlAnchor(node.anchor);
+    // an empty anchored flow node is represented by the anchor token itself
+    const anchorNode = node.type === 'anchor' ? node : node.anchor;
+
+    return CstVisitor.anchorNodeToYamlAnchor(anchorNode);
   }
 
   private static anchorNodeToYamlAnchor(

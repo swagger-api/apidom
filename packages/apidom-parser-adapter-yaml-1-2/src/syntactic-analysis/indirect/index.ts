@@ -17,19 +17,34 @@ import TreeCursorIterator from '../TreeCursorIterator.ts';
 export type Tree = WebTree | NodeTree;
 
 /**
+ * @public
+ */
+export interface SyntacticAnalysisOptions {
+  sourceMap?: boolean;
+  /**
+   * Maximum number of YAML AST nodes that alias expansion may add to a document; `-1` disables the limit.
+   * Defaults to 10 000.
+   */
+  maxAliasExpansion?: number;
+}
+
+/**
  * This version of syntactic analysis does following transformations:
  *   `TreeSitter CST -> YAML AST -> ApiDOM`
  * Two traversals passes are needed to get from CST to ApiDOM.
  * @public
  */
-const analyze = (cst: Tree, { sourceMap = false } = {}): ParseResultElement => {
+const analyze = (
+  cst: Tree,
+  { sourceMap = false, maxAliasExpansion }: SyntacticAnalysisOptions = {},
+): ParseResultElement => {
   const cursor = cst.walk();
   const iterator = new TreeCursorIterator(cursor);
   const [rootNode] = Array.from(iterator);
   const cstVisitor = new CstVisitor();
   const astVisitor = new YamlAstVisitor();
   const schema = new JsonSchema();
-  const referenceManager = new YamlReferenceManager();
+  const referenceManager = new YamlReferenceManager({ maxAliasExpansion });
   const annotations: AnnotationElement[] = [];
 
   const yamlAst = visit(rootNode, cstVisitor, {

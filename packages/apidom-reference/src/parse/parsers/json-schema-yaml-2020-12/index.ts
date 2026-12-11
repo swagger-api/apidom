@@ -19,6 +19,11 @@ export type { default as File, FileOptions } from '../../../File.ts';
 /* eslint-disable @typescript-eslint/naming-convention */
 export interface JSONSchemaYAML2020_12ParserOptions extends Omit<ParserOptions, 'name'> {
   /**
+   * Maximum number of YAML AST nodes that alias expansion may add to a document;
+   * `-1` disables the limit. Defaults to 10 000.
+   */
+  readonly maxAliasExpansion?: number;
+  /**
    * Whether to detect a JSON Schema 2020-12 document by its content when the file's media type
    * is not one of `mediaTypes`. Defaults to `true`.
    */
@@ -34,6 +39,12 @@ class JSONSchemaYAML2020_12Parser extends Parser {
   public refractorOpts!: object;
 
   /**
+   * Maximum number of YAML AST nodes that alias expansion may add to a document;
+   * `-1` disables the limit. Defaults to 10 000.
+   */
+  public maxAliasExpansion?: number;
+
+  /**
    * Whether to detect a JSON Schema 2020-12 document by its content when the file's media type
    * is not one of `mediaTypes`.
    */
@@ -42,12 +53,14 @@ class JSONSchemaYAML2020_12Parser extends Parser {
   constructor(options?: JSONSchemaYAML2020_12ParserOptions) {
     const {
       fileExtensions = [],
+      maxAliasExpansion,
       mediaTypes = JSONSchema2020_12MediaTypes,
       detectContent = true,
       ...rest
     } = options ?? {};
 
     super({ ...rest, name: 'json-schema-yaml-2020-12', fileExtensions, mediaTypes });
+    this.maxAliasExpansion = maxAliasExpansion;
     this.detectContent = detectContent;
   }
 
@@ -68,7 +81,7 @@ class JSONSchemaYAML2020_12Parser extends Parser {
     const source = file.toString();
 
     try {
-      const parserOpts = pick(['sourceMap', 'refractorOpts'], this);
+      const parserOpts = pick(['sourceMap', 'maxAliasExpansion', 'refractorOpts'], this);
       return await parse(source, parserOpts);
     } catch (error: unknown) {
       throw new ParserError(`Error parsing "${file.uri}"`, { cause: error });

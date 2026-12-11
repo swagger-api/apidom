@@ -137,6 +137,8 @@ class CstVisitor {
 
   protected processedDocumentCount: number = 0;
 
+  protected isAliasExpansionLimitReported: boolean = false;
+
   protected readonly aliasExpansions: WeakSet<object> = new WeakSet();
 
   /**
@@ -615,7 +617,13 @@ class CstVisitor {
         return resolvedNode;
       } catch (error: unknown) {
         if (error instanceof YamlReferenceError) {
-          this.addAnnotation(error.message, alias);
+          // exceeding the expansion limit is reported once, at the first alias over the limit
+          if (error.reason !== 'limit' || !this.isAliasExpansionLimitReported) {
+            this.addAnnotation(error.message, alias);
+          }
+          if (error.reason === 'limit') {
+            this.isAliasExpansionLimitReported = true;
+          }
           return YamlReferenceManager.aliasToScalar(alias);
         }
         throw error;

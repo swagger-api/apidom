@@ -1,0 +1,60 @@
+openapi: 3.0.4
+info:
+  title: Accounts API
+  version: 1.0.0
+paths:
+  /accounts:
+    get:
+      summary: &listSummary List accounts
+      responses:
+        '200':
+          description: &okDesc Successful response
+          content:
+            application/json:
+              schema: &account
+                type: object
+                properties:
+                  id:
+                    type: string
+        '400':
+          description: &badRequestDesc Bad request
+    post:
+      summary: Create account
+      requestBody:
+        content:
+          application/json:
+            schema: *account
+      responses:
+        '201':
+          description: *okDesc
+          content:
+            application/json:
+              schema: *account
+        '400':
+          description: *badRequestDesc
+  /accounts/{id}:
+    get:
+      summary: *listSummary
+      parameters:
+        - &idParam
+          name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: *okDesc
+          content:
+            application/json:
+              schema: *account
+        '400':
+          description: *badRequestDesc
+    delete:
+      parameters:
+        - *idParam
+      responses:
+        '204':
+          description: *okDesc
+        '400':
+          description: *badRequestDesc

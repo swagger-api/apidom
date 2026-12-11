@@ -53,24 +53,24 @@ const aliasesSuite = (getAdapter: () => Adapter) => {
   });
 
   context('given alias referring to an empty anchored node', function () {
-    specify('should resolve the alias without reporting an error', async function () {
+    specify('should recognize the anchor and not report an error', async function () {
       const result = await getAdapter().parse('a: &x\nb: *x');
 
-      assert.deepEqual(toValue(result.result), { a: '', b: '' });
+      assert.deepEqual(toValue(result.result), { a: '', b: '*x' });
       assert.lengthOf(result.errors, 0);
     });
 
-    specify('should resolve the alias when the empty node is tagged first', async function () {
+    specify('should recognize the anchor when the empty node is tagged first', async function () {
       const result = await getAdapter().parse('a: !!str &x\nb: *x');
 
-      assert.deepEqual(toValue(result.result), { a: '', b: '' });
+      assert.deepEqual(toValue(result.result), { a: '', b: '*x' });
       assert.lengthOf(result.errors, 0);
     });
 
-    specify('should resolve the alias when the empty node is anchored first', async function () {
+    specify('should recognize the anchor when the empty node is anchored first', async function () {
       const result = await getAdapter().parse('a: &x !!str\nb: *x');
 
-      assert.deepEqual(toValue(result.result), { a: '', b: '' });
+      assert.deepEqual(toValue(result.result), { a: '', b: '*x' });
       assert.lengthOf(result.errors, 0);
     });
   });

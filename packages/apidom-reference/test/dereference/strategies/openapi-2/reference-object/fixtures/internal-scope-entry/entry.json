@@ -1,0 +1,35 @@
+{
+  "swagger": "2.0",
+  "paths": {
+    "/users": {
+      "get": {
+        "parameters": [
+          {
+            "$ref": "#/parameters/userIdRef"
+          },
+          {
+            "$ref": "./ex.json#/externalParameter"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok"
+          }
+        }
+      }
+    }
+  },
+  "parameters": {
+    "userIdRef": {
+      "name": "userId",
+      "in": "query",
+      "required": true,
+      "type": "string"
+    }
+  },
+  "definitions": {
+    "UserId": {
+      "type": "string"
+    }
+  }
+}

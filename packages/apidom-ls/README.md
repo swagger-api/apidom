@@ -785,6 +785,27 @@ const dereferenced = await languageService.doDeref(document);
         "format": "int64"
 ```
 
+#### Flattening
+
+With the `flatten` option, `doDeref` flattens an OpenAPI 2.0, 3.0, 3.1 or 3.2 document the way
+swagger-parser's `flatten` option does, instead of dereferencing it: external references are inlined,
+then inline schemas are moved to `components/schemas` (`definitions` in OpenAPI 2.0) and replaced with
+references. The result still contains `$ref`s. Other specifications have no flatten strategy and are rejected.
+
+```js
+const flattened = await languageService.doDeref(document, {
+  flatten: { skipMatches: false, flattenComposedSchemas: false },
+});
+```
+
+`flatten: true` uses the default options. `skipMatches` stops structurally identical inline schemas
+from sharing one definition, and `flattenComposedSchemas` also extracts inline `allOf`/`anyOf`/`oneOf`
+members (OpenAPI 3.x only). It combines with `convertJSONSchema`: the document is converted first.
+
+The `referenceOptions` of the language service settings (`resolve`, `parse`, `dereference`, `flatten`)
+apply to `doDeref`; a configured `resolve.resolverOpts` is used as a whole and replaces the default `{ fileAllowList: ['*'] }`,
+so set `fileAllowList` there to allow local files. `dereference` options, such as `circular`, also apply to `flatten`.
+
 ### JSON Pointer Position
 
 The ApiDOM Language Service can find a position in the document corresponding to the given JSON Pointer.

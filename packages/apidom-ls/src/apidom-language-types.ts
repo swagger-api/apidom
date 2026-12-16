@@ -362,6 +362,26 @@ export interface DerefContext {
   format?: Format;
   baseURI?: string;
   convertJSONSchema?: boolean;
+  /**
+   * Flatten instead of dereferencing (OpenAPI 2.0, 3.0, 3.1 and 3.2 only): external references
+   * are inlined, then inline schemas are moved to named definitions and replaced with references.
+   * `true` uses the default options.
+   */
+  flatten?: boolean | FlattenContext;
+}
+
+/**
+ * @public
+ */
+export interface FlattenContext {
+  /**
+   * Don't reuse a definition for structurally identical inline schemas.
+   */
+  skipMatches?: boolean;
+  /**
+   * Also extract inline allOf/anyOf/oneOf members (OpenAPI 3.x only).
+   */
+  flattenComposedSchemas?: boolean;
 }
 
 /**

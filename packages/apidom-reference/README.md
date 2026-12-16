@@ -1,12 +1,13 @@
 # @swagger-api/apidom-reference
 
 `@swagger-api/apidom-reference` package contains advanced algorithms for semantic ApiDOM manipulations.
-This package is divided into three (3) main components:
+This package is divided into these main components:
 
 - **[Parse component](#parse-component)**
 - **[Resolve component](#resolve-component)**
 - **[Dereference component](#dereference-component)**
 - **[Bundle component](#bundle-component)**
+- **[Flatten component](#flatten-component)**
 
 ## Installation
 
@@ -595,6 +596,28 @@ await parse('/home/user/oas.json', {
   parse: {
     mediaType: 'application/vnd.oai.openapi+json;version=3.1.0',
     parserOpts: { allowEmpty: false, sourceMap: true },
+  },
+});
+```
+
+Parser plugin options:
+
+Option | Type | Default | Description
+--- | --- | --- | ---
+`allowEmpty` | `Boolean` | `true` | Whether to allow "empty" files, including zero-byte files.
+`sourceMap` | `Boolean` | `false` | Whether to generate source maps during parsing.
+<a name="maxAliasExpansion"></a>`maxAliasExpansion` | `Number` | `10000` | YAML parser plugins only. Maximum number of YAML AST nodes, including key-value pairs, comments and punctuation, that alias expansion may add to a document. Aliases over the limit are kept as their text and reported by an error annotation. `-1` disables the limit. See [@swagger-api/apidom-parser-adapter-yaml-1-2](https://github.com/swagger-api/apidom/tree/main/packages/apidom-parser-adapter-yaml-1-2#anchors-and-aliases).
+
+Untrusted YAML documents can use nested aliases to expand exponentially ("billion laughs");
+`maxAliasExpansion` keeps parsing them bounded:
+
+```js
+import { parse } from '@swagger-api/apidom-reference';
+
+await parse('/home/user/oas.yaml', {
+  parse: {
+    mediaType: 'application/vnd.oai.openapi+yaml;version=3.1.0',
+    parserOpts: { maxAliasExpansion: 1000 },
   },
 });
 ```
@@ -1725,6 +1748,40 @@ Supported media types:
 ]
 ```
 
+Strategy options (passed via `dereference.strategyOpts['openapi-2']`):
+
+- `internalScope` (`'document'` | `'entry'`, default `'document'`) - determines which references count as internal
+  for the `resolve.internal` and `resolve.external` options. With `'document'`, a reference is internal when it points
+  into the document currently being traversed. With `'entry'`, only references pointing into the entry document are
+  internal, so references internal to external documents are treated as external. References left unresolved keep
+  their value as written in their own document, and, outside the entry document, name that document in their
+  `ref-origin` metadata. Applies to Reference Objects, JSON References (`$ref` in Schema Objects) and Path Item `$ref`s.
+- `fragmentTransformer` (`({ fragment, document, uri, referencedElementType }) => Element | Promise<Element>`) - called
+  for every referenced fragment (Reference Objects, JSON References and Path Item `$ref`s) before it is refracted and
+  transcluded. `fragment` is the referenced element as found in its document (references inside it may already be
+  resolved), `document` is that document's root element, `uri` is the resolved reference URI and
+  `referencedElementType` is the OpenAPI 2.0 element type the fragment is referenced as (e.g. `schema`, `parameter`,
+  `response`, `pathItem`). A generic element returned by the transformer is refracted as `referencedElementType`.
+  Return a new element instead of changing `fragment`, which belongs to a cached document. The result is cached per
+  reference URI and element type, so each fragment is transformed once, and the references inside it are resolved.
+- `circularReplacer` - see `dereference.circularReplacer`.
+
+```js
+import { dereference } from '@swagger-api/apidom-reference';
+
+await dereference('/home/user/swagger.json', {
+  parse: { mediaType: 'application/vnd.oai.openapi+json;version=2.0' },
+  resolve: { internal: false },
+  dereference: {
+    strategyOpts: {
+      'openapi-2': {
+        internalScope: 'entry',
+      },
+    },
+  },
+});
+```
+
 ##### [openapi-3-0](https://github.com/swagger-api/apidom/tree/main/packages/apidom-reference/src/dereference/strategies/openapi-3-0)
 
 Dereference strategy for dereferencing [OpenApi 3.0.x](https://github.com/OAI/OpenAPI-Specification/blob/main/versions/3.0.4.md) definitions.
@@ -2113,6 +2170,21 @@ await bundle('https://raw.githubusercontent.com/OAI/OpenAPI-Specification/main/e
 Bundle strategy determines how a document is bundled into a Compound Document. Depending on document `mediaType` option,
 every strategy differs significantly. `Bundle component` comes with the default bundle strategies listed below.
 
+##### [openapi-2](https://github.com/swagger-api/apidom/tree/main/packages/apidom-reference/src/bundle/strategies/openapi-2)
+
+Bundle strategy for bundling [OpenApi 2.0](https://github.com/OAI/OpenAPI-Specification/blob/main/versions/2.0.md) definitions.
+Like the `openapi-3-1` strategy, it returns the document unchanged.
+
+Supported media types:
+
+```js
+[
+  'application/vnd.oai.openapi;version=2.0',
+  'application/vnd.oai.openapi+json;version=2.0',
+  'application/vnd.oai.openapi+yaml;version=2.0'
+]
+```
+
 ##### [openapi-3-0](https://github.com/swagger-api/apidom/tree/main/packages/apidom-reference/src/bundle/strategies/openapi-3-0)
 
 Bundle strategy for bundling [OpenApi 3.0.4](https://spec.openapis.org/oas/v3.0.4.html) definitions.
@@ -2197,6 +2269,7 @@ returns `true` or until entire list of strategies is exhausted (throws error).
 
 ```js
 [
+  new OpenAPI2BundleStrategy(),
   new OpenAPI3_0BundleStrategy(),
   new OpenAPI3_1BundleStrategy(),
   new OpenAPI3_2BundleStrategy(),
@@ -2368,3 +2441,69 @@ const bundled = await bundle('/home/user/oas.json', {
 ```
 
 Total time of bundling is now the sum of `external resolution traversing` + `bundle traversing` + sum of `max external resolution per file`.
+
+## Flatten component
+
+Flattening moves inline schemas to named, reusable definitions and replaces them with references, like the
+[`flatten` option of swagger-parser](https://github.com/swagger-api/swagger-parser/tree/master#3-flatten).
+Code generators and other tools that need every model schema to have a name can use it.
+Flattening is opt-in. The other components never flatten.
+
+Flattening happens in two steps:
+
+1. The **external** references of the document are inlined.
+   Each one is dereferenced on its own, so references inside an external file resolve against that file.
+   Internal references of the document (`#/...`) are kept.
+2. The namespace's `refractorPluginFlattenSchemas` is applied. It moves inline object schemas of the operations'
+   request bodies, parameters and responses, and object schemas nested in properties of component schemas,
+   to `components/schemas` (OpenAPI 3.x) or `definitions` (OpenAPI 2.0). Inlined external schemas are moved too.
+   Naming and the exact rules are described in the README of each namespace, e.g.
+   [apidom-ns-openapi-3-1](https://github.com/swagger-api/apidom/tree/main/packages/apidom-ns-openapi-3-1#flatten-schemas-plugin).
+
+The `resolve` and `dereference` options (resolvers, `resolverOpts`, `maxDepth`, `circular`, …) apply to step 1.
+
+Circular external references produce a serializable result. With `circular: 'ignore'` (the default) or `'replace'`, the reference that closes a cycle becomes a `$ref` to the extracted schema, e.g. `Node.children.items` becomes a `$ref` to the schema extracted for `Node`. A custom `circularReplacer` result is kept as it is. With `'error'`, flatten throws a `FlattenError`.
+Every file is read only once per flatten run. A `dereference.refSet` in the options is ignored: each external reference is dereferenced with a `ReferenceSet` of its own.
+
+```js
+import { flatten } from '@swagger-api/apidom-reference';
+
+await flatten('/home/user/oas.yaml', {
+  parse: { mediaType: 'application/vnd.oai.openapi;version=3.1.0' },
+  flatten: {
+    strategyOpts: {
+      skipMatches: false, // true: extract every inline schema on its own, even when an identical one was already extracted
+      flattenComposedSchemas: false, // true: also extract inline allOf/anyOf/oneOf members (OpenAPI 3.x)
+    },
+  },
+}); // Promise<ParseResultElement>
+```
+
+Already parsed ApiDOM can be flattened with `flattenApiDOM`.
+The given element is not changed, and `resolve.baseURI` should point to the document's location.
+
+```js
+import { parse, flattenApiDOM } from '@swagger-api/apidom-reference';
+
+const parseResult = await parse('/home/user/oas.yaml');
+await flattenApiDOM(parseResult, { resolve: { baseURI: '/home/user/oas.yaml' } }); // Promise<ParseResultElement>
+```
+
+If `refractorPluginFlattenSchemas` is passed in `parse.parserOpts.refractorOpts.plugins`, flatten removes it there.
+It applies the plugin itself once the external references are inlined, so external files are never flattened on their own.
+
+Known limitations:
+
+- References from an external file back into the entry document are inlined, not kept as `#/...`.
+- External schemas that aren't objects with properties (e.g. enums or strings) are inlined at every use.
+- The `mapping` of a discriminator in an external schema is not followed by dereferencing; its values become references to the external document, which leaves an external reference in the result.
+- OpenAPI 3.1+: `$id` and `$anchor` are not handled beyond what is described here, as in swagger-parser: a cycle between schemas of different `$id` stays cyclic, `circular: 'replace'` does not resolve a `$ref` to an `$anchor`, and a relative `$id` of an external schema is kept as written.
+- OpenAPI 3.1+: schemas inside a schema with an `$id` stay inline, because a reference with a fragment only (`#/components/schemas/X`) would resolve inside that resource.
+- An extracted external schema is named by the flatten rules (its `title`, or e.g. `inline_response_200`), not after the reference.
+
+#### [Flatten strategies](https://github.com/swagger-api/apidom/tree/main/packages/apidom-reference/src/flatten/strategies)
+
+`Flatten component` comes with the default flatten strategies `openapi-2`, `openapi-3-0`, `openapi-3-1` and `openapi-3-2`.
+A strategy is chosen by the `mediaType` option, or by inspecting the parsed ApiDOM when `mediaType` is `text/plain`.
+Flatten strategies can be added, removed, replaced or reordered in `options.flatten.strategies`, like [parser plugins](#manipulating-parser-plugins).
+The strategy classes can be imported on their own, e.g. `@swagger-api/apidom-reference/flatten/strategies/openapi-3-1`.

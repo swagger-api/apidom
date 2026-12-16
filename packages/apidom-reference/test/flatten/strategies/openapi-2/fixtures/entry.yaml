@@ -1,0 +1,17 @@
+swagger: '2.0'
+info:
+  title: Pets
+  version: '1.0'
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: ok
+          schema:
+            $ref: './pet.yaml#/definitions/Pet'
+        default:
+          $ref: './pet.yaml#/responses/Error'
+definitions:
+  Local:
+    type: string

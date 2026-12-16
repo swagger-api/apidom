@@ -1,0 +1,18 @@
+swagger: '2.0'
+info:
+  title: back reference
+  version: '1'
+paths:
+  /things:
+    get:
+      responses:
+        '200':
+          description: ok
+          schema:
+            $ref: './shared.yaml#/definitions/Thing'
+definitions:
+  Local:
+    type: object
+    properties:
+      name:
+        type: string

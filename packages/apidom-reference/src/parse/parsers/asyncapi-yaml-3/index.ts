@@ -16,7 +16,13 @@ export type { default as File, FileOptions } from '../../../File.ts';
 /**
  * @public
  */
-export interface AsyncAPIYAML3ParserOptions extends Omit<ParserOptions, 'name'> {}
+export interface AsyncAPIYAML3ParserOptions extends Omit<ParserOptions, 'name'> {
+  /**
+   * Maximum number of YAML AST nodes that alias expansion may add to a document;
+   * `-1` disables the limit. Defaults to 10 000.
+   */
+  readonly maxAliasExpansion?: number;
+}
 
 /**
  * @public
@@ -24,10 +30,22 @@ export interface AsyncAPIYAML3ParserOptions extends Omit<ParserOptions, 'name'> 
 class AsyncAPIYAML3Parser extends Parser {
   public refractorOpts!: object;
 
+  /**
+   * Maximum number of YAML AST nodes that alias expansion may add to a document;
+   * `-1` disables the limit. Defaults to 10 000.
+   */
+  public maxAliasExpansion?: number;
+
   constructor(options?: AsyncAPIYAML3ParserOptions) {
-    const { fileExtensions = [], mediaTypes = AsyncAPI3MediaTypes, ...rest } = options ?? {};
+    const {
+      fileExtensions = [],
+      maxAliasExpansion,
+      mediaTypes = AsyncAPI3MediaTypes,
+      ...rest
+    } = options ?? {};
 
     super({ ...rest, name: 'asyncapi-yaml-3', fileExtensions, mediaTypes });
+    this.maxAliasExpansion = maxAliasExpansion;
   }
 
   async canParse(file: File): Promise<boolean> {
@@ -46,7 +64,7 @@ class AsyncAPIYAML3Parser extends Parser {
   async parse(file: File): Promise<ParseResultElement> {
     const source = file.toString();
     try {
-      const parserOpts = pick(['sourceMap', 'refractorOpts'], this);
+      const parserOpts = pick(['sourceMap', 'maxAliasExpansion', 'refractorOpts'], this);
       return await parse(source, parserOpts);
     } catch (error: unknown) {
       throw new ParserError(`Error parsing "${file.uri}"`, { cause: error });

@@ -2,6 +2,7 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 import {
   findAtOffset,
   toValue,
+  toJSON,
   Element,
   ObjectElement,
   MemberElement,
@@ -95,8 +96,8 @@ export class DefaultDefinitionService implements DefinitionService {
             'definitionService - go to external ref',
             `mediaType: ${mediaType}`,
             `textDocument.uri: ${textDocument.uri}`,
-            `node value: ${JSON.stringify(toValue(node))}`,
-            `parent value: ${JSON.stringify(toValue(node.parent.parent))}`,
+            `node value: ${toJSON(node)}`,
+            `parent value: ${toJSON(node.parent.parent)}`,
           );
           const dereferenced = await dereferenceApiDOM(node.parent.parent, {
             parse: { mediaType, parserOpts: { sourceMap: true } },

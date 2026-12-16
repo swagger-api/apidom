@@ -1,0 +1,13 @@
+swagger: '2.0'
+info:
+  title: models
+  version: '1'
+paths: {}
+definitions:
+  Alias:
+    $ref: '#/definitions/Node'
+  Node:
+    type: object
+    properties:
+      child:
+        $ref: '#/definitions/Node'

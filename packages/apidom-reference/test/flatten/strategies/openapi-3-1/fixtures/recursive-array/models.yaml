@@ -1,0 +1,9 @@
+openapi: 3.1.0
+info: {title: models, version: '1'}
+paths: {}
+components:
+  schemas:
+    Nodes:
+      type: array
+      items:
+        $ref: '#/components/schemas/Nodes'

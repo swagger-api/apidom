@@ -10,12 +10,16 @@ import {
   toYAML,
   toValue,
 } from '@swagger-api/apidom-core';
-import { dereferenceApiDOM } from '@swagger-api/apidom-reference';
+import { dereferenceApiDOM, flattenApiDOM } from '@swagger-api/apidom-reference';
 import { convertApiDOM } from '@swagger-api/apidom-converter';
 import {
   isOpenApi3_0Element,
   mediaTypes as openAPI3_0MediaTypes,
 } from '@swagger-api/apidom-ns-openapi-3-0';
+import {
+  isSwaggerElement,
+  mediaTypes as openAPI2MediaTypes,
+} from '@swagger-api/apidom-ns-openapi-2';
 
 import { DerefContext, Format, LanguageSettings } from '../../apidom-language-types.ts';
 import { parse } from '../../parser-factory.ts';
@@ -26,6 +30,21 @@ export interface DerefService {
 
   configure(settings?: LanguageSettings): void;
 }
+
+/**
+ * The media type `convertJSONSchema` converts a document to: its own OpenAPI 3.0.x or 2.0 version
+ * (JSON). Other documents are not converted.
+ */
+const conversionTarget = (api: Element): string | undefined => {
+  if (isOpenApi3_0Element(api)) {
+    const found = openAPI3_0MediaTypes.findBy(toValue(api.openapi), 'json');
+    return found === openAPI3_0MediaTypes.unknownMediaType
+      ? openAPI3_0MediaTypes.latest('json')
+      : found;
+  }
+  if (isSwaggerElement(api)) return openAPI2MediaTypes.findBy('2.0', 'json');
+  return undefined;
+};
 
 export class DefaultDerefService implements DerefService {
   private settings: LanguageSettings | undefined;
@@ -61,58 +80,79 @@ export class DefaultDerefService implements DerefService {
 
     let baseURI: string | undefined = '/foo';
 
-    const servers: ArraySlice = filter((el: Element) => {
-      return toValue(el.classes).includes('servers');
-    }, api);
+    if (isString(context?.baseURI)) {
+      baseURI = context?.baseURI;
+    } else {
+      const servers: ArraySlice = filter((el: Element) => {
+        return toValue(el.classes).includes('servers');
+      }, api);
 
-    // TODO (francesco.tumanischvili@smartbear.com): this needs to be replaced by good metadata ('serverURL' to URLS and/or adapter/plugin
-    if (servers && !servers.isEmpty) {
-      const serversValue = toValue(servers.first);
-      // OAS
-      if (Array.isArray(serversValue)) {
-        if (!servers.isEmpty) {
-          const firstServer = serversValue[0];
-          baseURI = firstServer.url;
+      // TODO (francesco.tumanischvili@smartbear.com): this needs to be replaced by good metadata ('serverURL' to URLS and/or adapter/plugin
+      if (servers && !servers.isEmpty) {
+        const serversValue = toValue(servers.first);
+        // OAS
+        if (Array.isArray(serversValue)) {
+          baseURI = serversValue[0]?.url ?? baseURI;
+          // ASYNC
+        } else if (Object.keys(serversValue).length > 0) {
+          baseURI = serversValue[Object.keys(serversValue)[0]]?.url ?? baseURI;
         }
-        // ASYNC
-      } else if (Object.keys(serversValue).length > 0) {
-        const firstServer = serversValue[Object.keys(serversValue)[0]];
-        baseURI = firstServer.url;
       }
     }
-    baseURI = isString(context?.baseURI) ? context?.baseURI : baseURI;
     const format =
       typeof context?.format !== 'undefined' && context.format in Format
         ? context.format
         : textFormat;
 
+    const { referenceOptions } = this.settings ?? {};
     const resolveOptions = {
+      ...referenceOptions?.resolve,
       baseURI,
-      resolverOpts: {
-        fileAllowList: ['*'],
-      },
+      // configured resolver options are used as a whole: a file allow list is not added to them
+      resolverOpts: referenceOptions?.resolve?.resolverOpts ?? { fileAllowList: ['*'] },
     };
 
-    if (context?.convertJSONSchema && isOpenApi3_0Element(api)) {
-      const found = openAPI3_0MediaTypes.findBy(toValue(api.openapi), 'json');
+    const targetMediaType = context?.convertJSONSchema ? conversionTarget(api) : undefined;
 
-      const targetMediaType =
-        found === openAPI3_0MediaTypes.unknownMediaType
-          ? openAPI3_0MediaTypes.latest('json')
-          : found;
-
+    if (targetMediaType !== undefined) {
       const converted = await convertApiDOM(result, {
         resolve: resolveOptions,
-        convert: { targetMediaType, httpAllowList: [/^https:\/\//] },
+        parse: { ...referenceOptions?.parse },
+        dereference: { ...referenceOptions?.dereference },
+        convert: {
+          targetMediaType,
+          // the converter replaces the URL allow list of the resolver, so configured one is passed on
+          httpAllowList: resolveOptions.resolverOpts.urlAllowList ?? [/^https:\/\//],
+        },
       });
 
       api = <ObjectElement>converted.api;
     }
 
-    // dereference
-    const dereferenced = await dereferenceApiDOM(api, {
-      resolve: resolveOptions,
-    });
+    let dereferenced: Element;
+
+    if (context?.flatten) {
+      const flattenContext = context.flatten === true ? {} : context.flatten;
+
+      dereferenced = await flattenApiDOM(api, {
+        resolve: resolveOptions,
+        parse: { ...referenceOptions?.parse },
+        dereference: { ...referenceOptions?.dereference },
+        flatten: {
+          ...referenceOptions?.flatten,
+          strategyOpts: {
+            ...referenceOptions?.flatten?.strategyOpts,
+            ...flattenContext,
+          },
+        },
+      });
+    } else {
+      dereferenced = await dereferenceApiDOM(api, {
+        resolve: resolveOptions,
+        parse: { ...referenceOptions?.parse },
+        dereference: { ...referenceOptions?.dereference },
+      });
+    }
 
     return format === Format.JSON
       ? toJSON(dereferenced, undefined, 2)

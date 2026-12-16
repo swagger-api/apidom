@@ -10,6 +10,7 @@ export { default as refractorPluginSemanticElementIdentity } from './refractor/p
 export type { Predicates } from './refractor/plugins/semantic-element-identity.ts';
 
 export { default as MediaTypes } from './media-types.ts';
+export { default as parseNumberLiteral } from './number-literal.ts';
 
 export { Element, MemberElement, KeyValuePair, ObjectSlice, ArraySlice, refract } from 'minim';
 export type { NamespacePluginOptions, Attributes, Meta } from 'minim';

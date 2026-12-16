@@ -1,0 +1,13 @@
+{
+  "paths": {
+    "/pets": {
+      "get": {
+        "responses": {
+          "200": {
+            "$ref": "../../entry.json#/components/responses/Pets"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "swagger": "2.0",
+  "info": { "title": "Booleans", "version": "1.0.0" },
+  "paths": {
+    "/a": {
+      "post": {
+        "parameters": [{ "name": "body", "in": "body", "schema": true }],
+        "responses": { "200": { "description": "ok", "schema": false } }
+      }
+    }
+  },
+  "definitions": { "Never": false, "Any": true }
+}

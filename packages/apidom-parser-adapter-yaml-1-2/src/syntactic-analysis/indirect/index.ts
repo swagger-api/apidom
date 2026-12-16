@@ -1,6 +1,6 @@
 import { Tree as NodeTree } from 'tree-sitter';
 import { Tree as WebTree } from 'web-tree-sitter';
-import { ParseResultElement } from '@swagger-api/apidom-core';
+import { AnnotationElement, ParseResultElement } from '@swagger-api/apidom-core';
 import { visit, YamlJsonSchema as JsonSchema, YamlReferenceManager } from '@swagger-api/apidom-ast';
 
 import CstVisitor, { keyMap as cstKeyMap, isNode as isCstNode } from './visitors/CstVisitor.ts';
@@ -30,6 +30,7 @@ const analyze = (cst: Tree, { sourceMap = false } = {}): ParseResultElement => {
   const astVisitor = new YamlAstVisitor();
   const schema = new JsonSchema();
   const referenceManager = new YamlReferenceManager();
+  const annotations: AnnotationElement[] = [];
 
   const yamlAst = visit(rootNode, cstVisitor, {
     // @ts-ignore
@@ -39,8 +40,13 @@ const analyze = (cst: Tree, { sourceMap = false } = {}): ParseResultElement => {
       schema,
       sourceMap,
       referenceManager,
+      annotations,
     },
   });
+
+  // annotations from building the YAML AST are emitted together with the rest of annotations
+  // spreading into push() would exceed the engine's argument limit for large annotation counts
+  annotations.forEach((annotation) => astVisitor.annotations.push(annotation));
 
   return visit(yamlAst.rootNode, astVisitor, {
     // @ts-ignore

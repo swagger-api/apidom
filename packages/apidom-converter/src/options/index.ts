@@ -3,6 +3,7 @@ import { options as referenceOptions } from '@swagger-api/apidom-reference';
 import ConvertStrategy from '../strategies/ConvertStrategy.ts';
 import OpenAPI31ToOpenAPI30ConvertStrategy from '../strategies/openapi-3-1-to-openapi-3-0-3/index.ts';
 import JSONSchema202012ToOpenAPI30ConvertStrategy from '../strategies/json-schema-2020-12-to-openapi-3-0/index.ts';
+import JSONSchema202012ToOpenAPI2ConvertStrategy from '../strategies/json-schema-2020-12-to-openapi-2/index.ts';
 
 type ReferenceOptions = typeof referenceOptions;
 
@@ -30,6 +31,7 @@ const defaultOptions: ConverterOptions = {
     strategies: [
       new OpenAPI31ToOpenAPI30ConvertStrategy(),
       new JSONSchema202012ToOpenAPI30ConvertStrategy(),
+      new JSONSchema202012ToOpenAPI2ConvertStrategy(),
     ],
     /**
      * Media type of source API definition.

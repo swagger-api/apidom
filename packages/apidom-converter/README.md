@@ -66,7 +66,8 @@ is any OpenAPI 3.0.x media type; the output's `openapi` field is set to the targ
   `$ref` to an `$anchor` or `$id` to a JSON Pointer reference.
 - Keywords without an OpenAPI 3.0 equivalent that hold schemas (for example `$defs`, `prefixItems`,
   `patternProperties`, `unevaluatedProperties`) are moved to `x-conversion-<keyword>` extensions. An array
-  schema whose tuple `items` or `prefixItems` were moved gets `items: {}`, which OpenAPI 3.0 requires. Other
+  schema without `items` (also after its tuple `items` or `prefixItems` were moved) gets `items: {}`, which
+  OpenAPI 3.0 requires. Other
   unsupported keywords (for example `$schema`, `$comment`, `contentEncoding`, or annotations of custom
   vocabularies) are removed.
 - Keywords next to a `$ref`, which OpenAPI 3.0 ignores, keep applying: the `$ref` moves into `allOf` together
@@ -170,19 +171,68 @@ await convert('/home/user/openapi.yaml', {
 - A schema that has both a keyword to move (for example `$defs`) and an `x-conversion-<keyword>` extension of the
   same name fails the conversion with `ConvertError`.
 
+### json-schema-2020-12-to-openapi-2
+
+Converts an OpenAPI 2.0 document whose schemas use JSON Schema 2020-12 (or another JSON Schema dialect, such as Draft
+7 or 2019-09) into a document whose schemas are valid OpenAPI 2.0 Schema Objects. Source and target are OpenAPI 2.0
+media types; `swagger` stays `"2.0"`.
+
+```js
+import convert from '@swagger-api/apidom-converter';
+
+const parseResult = await convert('/home/user/swagger.yaml', {
+  resolve: { resolverOpts: { fileAllowList: ['/home/user/**'] } },
+  convert: {
+    sourceMediaType: 'application/vnd.oai.openapi+yaml;version=2.0',
+    targetMediaType: 'application/vnd.oai.openapi+json;version=2.0',
+  },
+});
+```
+
+It works like [json-schema-2020-12-to-openapi-3-0](#json-schema-2020-12-to-openapi-3-0): schemas in the document and
+in external files are converted, external references (schemas, Parameters, Responses, Path Items) are inlined at
+each use, `$ref`s to `$anchor`s and `$id`s become JSON Pointers, and the [external references](#external-references)
+and [circular references](#circular-references) options and the [known limitations](#known-limitations) apply
+in the same way (except that a moved keyword can't make the schema stricter: `not`, `oneOf` and `if` are moved
+themselves). Only
+Schema Objects are converted: in OpenAPI 2.0 these are `definitions`, and the `schema` of body Parameters and
+Responses. Non-body Parameters, Headers and Items Objects are left as they are.
+
+OpenAPI 2.0 has fewer Schema Object keywords than OpenAPI 3.0, so these rules differ:
+
+- `null`: OpenAPI 2.0 has no `nullable` and no `"null"` type. `type: [X, "null"]` becomes `type: X` with the
+  `x-nullable: true` extension, which many OpenAPI 2.0 tools read (`nullable-extension` warning). JSON Schema
+  validators ignore `x-nullable`, so for them the converted schema no longer accepts `null`: this is the one case
+  where the converted schema is stricter than the original. A schema that accepts only `null` becomes
+  `{ "enum": [null], "x-nullable": true }`.
+- A `type` list with several types (besides `null`) has no OpenAPI 2.0 form and is moved to `x-conversion-type`; the
+  schema then accepts every type.
+- `anyOf`, `oneOf` and `not` don't exist in OpenAPI 2.0 and are moved to `x-conversion-<keyword>`. So are
+  `if`/`then`/`else` (together) and `dependentRequired`, `dependentSchemas` and `dependencies`, which the OpenAPI 3.0
+  strategy folds into those keywords.
+- A schema that accepts no value (a `false` subschema, an empty `enum`, a `const: null` the `type` excludes) becomes
+  `{ "allOf": [{ "type": "string" }, { "type": "number" }] }`.
+- Tuples (`prefixItems`, Draft 4 `items` arrays) are moved as in OpenAPI 3.0, and array schemas without `items`
+  get `items: {}`. `writeOnly` and `deprecated` are removed.
+- A schema with `discriminator` keeps the keywords next to its `$ref`, and only the `$ref` moves into `allOf`:
+  OpenAPI 2.0 requires the discriminator property to be defined and required in the schema that has the
+  `discriminator`.
+
 ## Warnings
 
 Warnings are `AnnotationElement`s with the `warning` class, appended to the returned `ParseResultElement`. Each
-has a `code` attribute. The `json-schema-2020-12-to-openapi-3-0` strategy reports these codes:
+has a `code` attribute. The `json-schema-2020-12-to-openapi-3-0` and `json-schema-2020-12-to-openapi-2` strategies
+report these codes:
 
 | Code | Meaning |
 |---|---|
-| `dropped-keyword` | A keyword without an OpenAPI 3.0 equivalent was removed. |
+| `dropped-keyword` | A keyword without an equivalent in the target version was removed. |
 | `moved-keyword` | A keyword was moved to an `x-conversion-<keyword>` extension. |
+| `nullable-extension` | OpenAPI 2.0 only: `null` is allowed through `x-nullable`, which JSON Schema validators ignore. |
 | `examples-truncated` | `examples` had several entries; only the first was kept as `example`. |
 | `example-replaced` | A different `example` was replaced by the first entry of `examples`. |
 | `discriminator-inlined` | A schema used with `discriminator` came from an external file and was inlined. |
-| `discriminator-mapping-external` | A `discriminator.mapping` target is external and was not converted. |
+| `discriminator-mapping-external` | OpenAPI 3.0 only: a `discriminator.mapping` target is external and was not converted. |
 | `circular-reference` | The converted document contains circular references (`dereference.circular: 'ignore'`). |
 | `unresolved-reference` | An internal `$ref` of the converted document does not resolve. |
 | `id-base-mismatch` | A relative `$ref` is resolved against its document's location, but its `$id` base would resolve it to another URI. |

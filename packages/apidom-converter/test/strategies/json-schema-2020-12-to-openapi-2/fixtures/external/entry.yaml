@@ -1,0 +1,26 @@
+swagger: '2.0'
+info:
+  title: Pets
+  version: 1.0.0
+paths:
+  /pets:
+    get:
+      parameters:
+        - $ref: './params.json#/limit'
+      responses:
+        '200':
+          description: pets
+          schema:
+            type: array
+            items:
+              $ref: '#/definitions/Pet'
+  /pets/{id}:
+    $ref: './paths/pet.json'
+definitions:
+  Pet:
+    $ref: './schemas.yaml#/$defs/Pet'
+  Local:
+    type: [string, 'null']
+  Plain:
+    type: string
+    description: plain

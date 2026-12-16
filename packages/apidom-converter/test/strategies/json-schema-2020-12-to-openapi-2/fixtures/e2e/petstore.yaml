@@ -1,0 +1,100 @@
+swagger: '2.0'
+info:
+  title: Swagger Petstore - OpenAPI 2.0 with JSON Schema 2020-12
+  version: 1.0.0
+host: petstore.swagger.io
+basePath: /v2
+schemes: [https]
+consumes: [application/json]
+produces: [application/json]
+paths:
+  /pet:
+    post:
+      operationId: addPet
+      parameters:
+        - name: body
+          in: body
+          required: true
+          schema:
+            $ref: '#/definitions/Pet'
+      responses:
+        '200':
+          description: added
+          schema:
+            $ref: '#/definitions/Pet'
+        '422':
+          description: invalid
+          schema:
+            $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/ValidationErrorModel'
+        default:
+          description: error
+          schema:
+            $ref: '#/definitions/ErrorModel'
+  /items:
+    get:
+      operationId: listItems
+      parameters:
+        - name: limit
+          in: query
+          type: integer
+          maximum: 100
+      responses:
+        '200':
+          description: items
+          schema:
+            $ref: '#/definitions/ItemList'
+definitions:
+  Pet:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/Pet'
+  Category:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/Category'
+  Tag:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/Tag'
+  Id:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/Id'
+  ParentId:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/ParentId'
+  Timestamps:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/Timestamps'
+  Money:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/Money'
+  Status:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/Status'
+  Coordinates:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/Coordinates'
+  Address:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/Address'
+  Contact:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/Contact'
+  Metadata:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/Metadata'
+  Labels:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/Labels'
+  TagSet:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/TagSet'
+  Range:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/Range'
+  Quantity:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/Quantity'
+  Attachment:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/Attachment'
+  Payment:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/Payment'
+  Item:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/Item'
+  Pagination:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/Pagination'
+  ItemList:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/ItemList'
+  Event:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/Event'
+  ItemCreatedEvent:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/ItemCreatedEvent'
+  ItemDeletedEvent:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/ItemDeletedEvent'
+  TreeNode:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/TreeNode'
+  ErrorModel:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/ErrorModel'
+  ValidationErrorModel:
+    $ref: '../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/json-schema-2020-12.yaml#/$defs/ValidationErrorModel'

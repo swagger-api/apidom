@@ -1,0 +1,8 @@
+{
+  "swagger": "2.0",
+  "info": { "title": "Polymorphism", "version": "1.0.0" },
+  "paths": {},
+  "definitions": {
+    "Cat": { "allOf": [{ "$ref": "./pet.json#/Pet" }, { "type": "object", "properties": { "lives": { "type": "integer" } } }] }
+  }
+}

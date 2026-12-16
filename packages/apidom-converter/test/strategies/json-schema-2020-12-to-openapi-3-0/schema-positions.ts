@@ -1,7 +1,7 @@
 import { assert } from 'chai';
 import { OpenApi3_0Element } from '@swagger-api/apidom-ns-openapi-3-0';
 
-import findSchemaPositions from '../../../src/strategies/json-schema-2020-12-to-openapi-3-0/schema-positions.ts';
+import findSchemaPositions from '../../../src/strategies/json-schema-downgrade/schema-positions-openapi-3-0.ts';
 
 const ok = { description: 'ok', content: { 'application/json': { schema: { type: 'string' } } } };
 

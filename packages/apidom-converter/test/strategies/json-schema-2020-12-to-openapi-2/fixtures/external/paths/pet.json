@@ -1,0 +1,26 @@
+{
+  "parameters": [
+    {
+      "name": "id",
+      "in": "path",
+      "required": true,
+      "type": "string"
+    }
+  ],
+  "get": {
+    "responses": {
+      "200": {
+        "description": "pet",
+        "schema": {
+          "$ref": "../schemas.yaml#/$defs/Pet"
+        }
+      },
+      "404": {
+        "description": "missing",
+        "schema": {
+          "$ref": "../entry.yaml#/definitions/Plain"
+        }
+      }
+    }
+  }
+}

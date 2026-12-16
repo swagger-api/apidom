@@ -1,0 +1,14 @@
+{
+  "swagger": "2.0",
+  "info": { "title": "array items", "version": "1.0.0" },
+  "paths": {
+    "/tags": {
+      "get": { "responses": { "200": { "description": "ok", "schema": { "type": "array" } } } }
+    }
+  },
+  "definitions": {
+    "Plain": { "type": "array" },
+    "Nested": { "type": "object", "properties": { "tags": { "type": "array" } } },
+    "Typed": { "type": "array", "items": { "type": "string" } }
+  }
+}

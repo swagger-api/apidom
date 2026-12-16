@@ -1,0 +1,34 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+paths:
+  /items:
+    get:
+      responses:
+        '200':
+          description: items
+          schema:
+            type: array
+            items:
+              type: [string, 'null']
+              examples: [a]
+parameters:
+  body:
+    name: query
+    in: body
+    schema:
+      type: object
+      properties:
+        limit:
+          type: integer
+          exclusiveMinimum: 0
+          const: 10
+        mode:
+          anyOf:
+            - const: fast
+            - const: exact
+responses:
+  found:
+    description: found
+    schema:
+      oneOf:
+        - type: string
+        - type: integer

@@ -23,6 +23,7 @@ import {
 } from '@swagger-api/apidom-ast';
 import type {
   YamlAliasOptions,
+  YamlAnchorEntry,
   YamlAnchorOptions,
   YamlDirectiveOptions,
   YamlKeyValuePairOptions,
@@ -123,10 +124,7 @@ class CstVisitor {
    * Anchor entries of the collections being built, innermost last.
    * Pushed on collection enter and popped on collection leave; `undefined` for unanchored ones.
    */
-  protected readonly openCollectionAnchors: (
-    | ReturnType<YamlReferenceManager['openAnchor']>
-    | undefined
-  )[] = [];
+  protected readonly openCollectionAnchors: (YamlAnchorEntry | undefined)[] = [];
 
   public sourceMap: boolean = false;
 

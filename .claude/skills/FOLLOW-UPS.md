@@ -127,12 +127,14 @@ Each was spotted during evals or by the new scripts and checked once against `ma
 - **Fix:** move each field's completion item into its element's own `completion.ts` (e.g. `config/a2a/agent-capabilities/completion.ts`) without conditions, as other specs do, and drop them from the root file. Add a completion test for one nested object.
 - **Commit:** `fix(ls): scope A2A completion items to their objects`
 
-### 2.12 ⏳ OpenAPI 2 dereference strategy re-exports an AsyncAPI 2 type
+### 2.12 ✅ OpenAPI 2 dereference strategy re-exports an AsyncAPI 2 type (done on the OpenAPI 2.0 dereference options branch)
 
 - **Where:** `packages/apidom-reference/src/dereference/strategies/openapi-2/index.ts:42`: `export type { AsyncAPI2DereferenceVisitorOptions } from '../asyncapi-2/visitor.ts';`. The other OpenAPI strategies export their own visitor options (`openapi-3-0/index.ts:23`).
 - **Found by:** `find-unwired.sh` during the 2026-10-15 skills audit. Probably a copy-paste slip.
 - **Fix:** export the OpenAPI 2 visitor options type from `./visitor.ts` instead (check its exported name). Type-only change; run `npm run typescript:check-types` in apidom-reference.
 - **Commit:** `fix(reference): export OpenAPI 2 dereference visitor options type`
+- **Resolution:** `OpenAPI2DereferenceVisitorOptions` was already exported (`index.ts:23`); the stray `AsyncAPI2DereferenceVisitorOptions` re-export was removed. That type stays available from `@swagger-api/apidom-reference/dereference/strategies/asyncapi-2`.
+- **Commit (actual):** `fix(reference): drop AsyncAPI 2 type re-export from OpenAPI 2 strategy`
 
 ### 2.13 ⏳ OAS 3.2 `$self` URI lint rule is never registered
 

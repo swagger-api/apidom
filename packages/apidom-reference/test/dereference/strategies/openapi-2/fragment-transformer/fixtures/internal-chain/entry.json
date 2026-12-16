@@ -1,0 +1,17 @@
+{
+  "swagger": "2.0",
+  "definitions": {
+    "A": {
+      "$ref": "#/definitions/B"
+    },
+    "B": {
+      "$ref": "#/definitions/C"
+    },
+    "C": {
+      "type": "string"
+    },
+    "D": {
+      "$ref": "#/definitions/B"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "b",
+    "version": "1.0.0"
+  },
+  "paths": {},
+  "definitions": {
+    "X": {
+      "type": "object",
+      "properties": {
+        "back": {
+          "$ref": "../../entry.json#/definitions/C"
+        }
+      }
+    }
+  }
+}

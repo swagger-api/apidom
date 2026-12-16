@@ -1,0 +1,12 @@
+{
+  "paths": {
+    "/pets": {
+      "$ref": "../b/deep/b.json#/paths/~1pets"
+    }
+  },
+  "definitions": {
+    "Name": {
+      "type": "integer"
+    }
+  }
+}

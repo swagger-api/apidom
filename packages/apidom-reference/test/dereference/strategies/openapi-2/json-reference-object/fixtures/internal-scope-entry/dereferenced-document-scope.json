@@ -1,0 +1,24 @@
+[
+  {
+    "swagger": "2.0",
+    "definitions": {
+      "Pet": {
+        "type": "object",
+        "properties": {
+          "tag": {
+            "$ref": "#/definitions/Tag"
+          },
+          "owner": {
+            "$ref": "#/definitions/Person"
+          }
+        }
+      },
+      "Owner": {
+        "$ref": "#/definitions/Person"
+      },
+      "Person": {
+        "type": "object"
+      }
+    }
+  }
+]

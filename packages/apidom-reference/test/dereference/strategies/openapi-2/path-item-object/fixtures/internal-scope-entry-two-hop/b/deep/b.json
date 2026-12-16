@@ -1,0 +1,24 @@
+{
+  "paths": {
+    "/alias": {
+      "$ref": "../../entry.json#/paths/~1owners"
+    },
+    "/deep": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "ok",
+            "schema": {
+              "$ref": "../../entry.json#/definitions/Error"
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "Alias": {
+      "$ref": "../../entry.json#/definitions/Error"
+    }
+  }
+}

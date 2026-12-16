@@ -8,7 +8,7 @@ import {
   isObjectElement,
   toValue,
 } from '@swagger-api/apidom-core';
-import { mediaTypes } from '@swagger-api/apidom-ns-openapi-3-0';
+import { ReferenceElement, mediaTypes } from '@swagger-api/apidom-ns-openapi-3-0';
 
 import { dereference } from '../../../../../src/index.ts';
 import DereferenceError from '../../../../../src/errors/DereferenceError.ts';
@@ -193,6 +193,132 @@ describe('dereference', function () {
             assert.strictEqual(api.components.schemas.B['x-uri'], 'ext.json#');
           });
         });
+
+        context(
+          'given internalScope entry and a copy of a fragment holding a skipped reference',
+          function () {
+            const fixturePath = path.join(rootFixturePath, 'internal-scope-entry-copy');
+            const entryFilePath = path.join(fixturePath, 'entry.json');
+            const bFilePath = path.join(fixturePath, 'deep', 'nested', 'b.json');
+            const copyInner =
+              (replace$ref?: string): FragmentTransformer =>
+              ({ fragment, uri }) => {
+                if (!uri.endsWith('#/components/schemas/Outer/properties/inner')) return fragment;
+                const copy = cloneDeep(fragment) as ObjectElement;
+                if (replace$ref !== undefined) {
+                  const properties = copy.get('properties') as ObjectElement;
+                  const reference = new ReferenceElement({ $ref: replace$ref });
+                  reference.setMetaProperty('referenced-element', 'schema');
+                  properties.set('back', reference);
+                }
+                return copy;
+              };
+            const dereferenceBack = async (fragmentTransformer: FragmentTransformer) => {
+              const actual = await dereference(entryFilePath, {
+                parse: { mediaType: mediaTypes.latest('json') },
+                resolve: { internal: false },
+                dereference: {
+                  strategyOpts: { 'openapi-3-0': { internalScope: 'entry', fragmentTransformer } },
+                },
+              });
+              const schemas = (
+                (actual.get(0) as ObjectElement).get('components') as ObjectElement
+              ).get('schemas') as ObjectElement;
+
+              return ((schemas.get('B') as ObjectElement).get('properties') as ObjectElement).get(
+                'back',
+              );
+            };
+
+            specify('should leave the copied reference unresolved', async function () {
+              const back = await dereferenceBack(copyInner());
+
+              assert.deepEqual(toValue(back), { $ref: '../../entry.json#/components/schemas/C' });
+              assert.strictEqual(toValue(back.meta.get('ref-origin')), bFilePath);
+            });
+
+            specify(
+              'should leave a copy of the skipped reference itself unresolved',
+              async function () {
+                const copyBack: FragmentTransformer = ({ fragment, uri }) =>
+                  uri.endsWith('#/components/schemas/Outer/properties/inner/properties/back')
+                    ? cloneDeep(fragment)
+                    : fragment;
+                const actual = await dereference(entryFilePath, {
+                  parse: { mediaType: mediaTypes.latest('json') },
+                  resolve: { internal: false },
+                  dereference: {
+                    strategyOpts: {
+                      'openapi-3-0': { internalScope: 'entry', fragmentTransformer: copyBack },
+                    },
+                  },
+                });
+                const schemas = (
+                  (actual.get(0) as ObjectElement).get('components') as ObjectElement
+                ).get('schemas') as ObjectElement;
+                const back = schemas.get('D');
+
+                assert.deepEqual(toValue(back), { $ref: '../../entry.json#/components/schemas/C' });
+                assert.strictEqual(toValue(back.meta.get('ref-origin')), bFilePath);
+              },
+            );
+
+            specify(
+              'should leave copied references unresolved in a generic copy',
+              async function () {
+                // a generic copy, refracted again by the dereference, which keeps the metadata
+                const genericCopy =
+                  (...suffixes: string[]): FragmentTransformer =>
+                  ({ fragment, uri }) => {
+                    if (!suffixes.some((suffix) => uri.endsWith(suffix))) return fragment;
+                    const copy = cloneDeep(fragment);
+                    return new ObjectElement(copy.content as any, copy.meta);
+                  };
+                const actual = await dereference(entryFilePath, {
+                  parse: { mediaType: mediaTypes.latest('json') },
+                  resolve: { internal: false },
+                  dereference: {
+                    strategyOpts: {
+                      'openapi-3-0': {
+                        internalScope: 'entry',
+                        fragmentTransformer: genericCopy(
+                          '#/components/schemas/Outer/properties/inner',
+                          '#/components/schemas/Outer/properties/inner/properties/back',
+                        ),
+                      },
+                    },
+                  },
+                });
+                const definitions = (
+                  (actual.get(0) as ObjectElement).get('components') as ObjectElement
+                ).get('schemas') as ObjectElement;
+                const copiedBack = (
+                  (definitions.get('B') as ObjectElement).get('properties') as ObjectElement
+                ).get('back');
+                const copiedRoot = definitions.get('D');
+
+                assert.deepEqual(toValue(copiedBack), {
+                  $ref: '../../entry.json#/components/schemas/C',
+                });
+                assert.strictEqual(toValue(copiedBack.meta.get('ref-origin')), bFilePath);
+                assert.deepEqual(toValue(copiedRoot), {
+                  $ref: '../../entry.json#/components/schemas/C',
+                });
+                assert.strictEqual(toValue(copiedRoot.meta.get('ref-origin')), bFilePath);
+              },
+            );
+
+            specify('should resolve a reference the transformer replaced', async function () {
+              const back = await dereferenceBack(
+                copyInner('deep/nested/b.json#/components/schemas/X/properties/back'),
+              );
+
+              // resolved to the reference written in b.json, which stays unresolved
+              assert.deepEqual(toValue(back), { $ref: '../../entry.json#/components/schemas/C' });
+              assert.strictEqual(toValue(back.meta.get('ref-origin')), bFilePath);
+            });
+          },
+        );
 
         context('given fragmentTransformer throws', function () {
           const fixturePath = path.join(rootFixturePath, 'basic');

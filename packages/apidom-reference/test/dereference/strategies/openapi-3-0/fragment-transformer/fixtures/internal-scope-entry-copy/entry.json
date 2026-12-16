@@ -1,0 +1,24 @@
+{
+  "openapi": "3.0.4",
+  "info": {
+    "title": "entry",
+    "version": "1.0.0"
+  },
+  "paths": {},
+  "components": {
+    "schemas": {
+      "A": {
+        "$ref": "ext.json#/components/schemas/Outer"
+      },
+      "B": {
+        "$ref": "ext.json#/components/schemas/Outer/properties/inner"
+      },
+      "C": {
+        "type": "string"
+      },
+      "D": {
+        "$ref": "ext.json#/components/schemas/Outer/properties/inner/properties/back"
+      }
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "ext",
+    "version": "1.0.0"
+  },
+  "paths": {},
+  "definitions": {
+    "Outer": {
+      "type": "object",
+      "properties": {
+        "inner": {
+          "$ref": "deep/nested/b.json#/definitions/X"
+        }
+      }
+    }
+  }
+}

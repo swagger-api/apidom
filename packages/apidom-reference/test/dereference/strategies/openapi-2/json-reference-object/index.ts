@@ -499,6 +499,95 @@ describe('dereference', function () {
           });
         });
 
+        context('given resolve.internal is false', function () {
+          const fixturePath = path.join(entryFixturePath, 'internal-scope-entry');
+          const entryFilePath = path.join(fixturePath, 'entry.json');
+
+          context('and internalScope is not set', function () {
+            specify('should skip references internal to every document', async function () {
+              const actual = await dereference(entryFilePath, {
+                parse: { mediaType: mediaTypes.latest('json') },
+                resolve: { internal: false },
+              });
+              const expected = loadJsonFile(
+                path.join(fixturePath, 'dereferenced-document-scope.json'),
+              );
+
+              assert.deepEqual(toValue(actual), expected);
+            });
+          });
+
+          context('and internalScope is entry', function () {
+            specify(
+              'should skip only references internal to the entry document',
+              async function () {
+                const actual = await dereference(entryFilePath, {
+                  parse: { mediaType: mediaTypes.latest('json') },
+                  resolve: { internal: false },
+                  dereference: { strategyOpts: { 'openapi-2': { internalScope: 'entry' } } },
+                });
+                const expected = loadJsonFile(path.join(fixturePath, 'dereferenced.json'));
+
+                assert.deepEqual(toValue(actual), expected);
+              },
+            );
+
+            specify(
+              'should record the document a skipped back reference is written in',
+              async function () {
+                const actual = await dereference(entryFilePath, {
+                  parse: { mediaType: mediaTypes.latest('json') },
+                  resolve: { internal: false },
+                  dereference: { strategyOpts: { 'openapi-2': { internalScope: 'entry' } } },
+                });
+                const owner = evaluate<Element>(actual, '/0/definitions/Pet/properties/owner');
+
+                assert.strictEqual(
+                  toValue(owner.meta.get('ref-origin')),
+                  path.join(fixturePath, 'ex.json'),
+                );
+              },
+            );
+          });
+        });
+
+        context(
+          'given skipNestedExternal and an internal reference to an external one',
+          function () {
+            specify('should still report the external reference', async function () {
+              const fixturePath = path.join(entryFixturePath, 'skip-nested-external');
+              const errors: Array<{ error: unknown; refEl: Element }> = [];
+              await dereference(path.join(fixturePath, 'entry.json'), {
+                parse: { mediaType: mediaTypes.latest('json') },
+                dereference: {
+                  dereferenceOpts: { skipNestedExternal: true, continueOnError: true, errors },
+                },
+              });
+
+              assert.deepEqual(
+                errors.map(({ refEl }) => toValue(refEl)),
+                [{ $ref: './missing.json' }],
+              );
+            });
+          },
+        );
+
+        context('given skipNestedExternal and internalScope entry', function () {
+          specify('should resolve references within an external document', async function () {
+            const fixturePath = path.join(entryFixturePath, 'skip-nested-external-entry-scope');
+            const actual = await dereference(path.join(fixturePath, 'entry.json'), {
+              parse: { mediaType: mediaTypes.latest('json') },
+              dereference: {
+                dereferenceOpts: { skipNestedExternal: true },
+                strategyOpts: { 'openapi-2': { internalScope: 'entry' } },
+              },
+            });
+            const [api] = toValue(actual) as any[];
+
+            assert.deepEqual(api.definitions.E, { properties: { p: { type: 'string' } } });
+          });
+        });
+
         context('given path with invalid URL characters - spaces', function () {
           const fixturePath = path.join(entryFixturePath, 'path-encoding', 'path with spaces');
 

@@ -1,0 +1,20 @@
+{
+  "openapi": "3.0.4",
+  "info": {
+    "title": "ext",
+    "version": "1.0.0"
+  },
+  "paths": {},
+  "components": {
+    "schemas": {
+      "Outer": {
+        "type": "object",
+        "properties": {
+          "inner": {
+            "$ref": "deep/nested/b.json#/components/schemas/X"
+          }
+        }
+      }
+    }
+  }
+}

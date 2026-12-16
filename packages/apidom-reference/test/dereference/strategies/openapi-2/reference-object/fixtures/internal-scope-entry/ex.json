@@ -1,0 +1,12 @@
+{
+  "externalParameter": {
+    "$ref": "#/indirection"
+  },
+  "indirection": {
+    "name": "externalParameter",
+    "in": "body",
+    "schema": {
+      "$ref": "./entry.json#/definitions/UserId"
+    }
+  }
+}

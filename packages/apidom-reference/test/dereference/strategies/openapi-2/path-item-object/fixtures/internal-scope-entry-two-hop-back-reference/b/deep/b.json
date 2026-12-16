@@ -1,0 +1,22 @@
+{
+  "paths": {
+    "/pets": {
+      "get": {
+        "parameters": [
+          {
+            "in": "body",
+            "name": "pet",
+            "schema": {
+              "$ref": "../../entry.json#/definitions/Pet"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "../../entry.json#/responses/Pets"
+          }
+        }
+      }
+    }
+  }
+}

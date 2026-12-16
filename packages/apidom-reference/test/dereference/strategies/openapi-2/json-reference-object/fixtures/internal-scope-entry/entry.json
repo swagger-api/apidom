@@ -1,0 +1,14 @@
+{
+  "swagger": "2.0",
+  "definitions": {
+    "Pet": {
+      "$ref": "./ex.json#/definitions/Pet"
+    },
+    "Owner": {
+      "$ref": "#/definitions/Person"
+    },
+    "Person": {
+      "type": "object"
+    }
+  }
+}

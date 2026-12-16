@@ -1,0 +1,13 @@
+{
+  "swagger": "2.0",
+  "paths": {
+    "/pets": {
+      "$ref": "./paths/pets.json"
+    }
+  },
+  "definitions": {
+    "Error": {
+      "type": "object"
+    }
+  }
+}

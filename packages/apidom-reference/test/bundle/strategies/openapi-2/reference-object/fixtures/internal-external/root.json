@@ -1,0 +1,23 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "Bundle",
+    "version": "1.0.0"
+  },
+  "paths": {},
+  "parameters": {
+    "userId": {
+      "$ref": "#/parameters/userIdRef"
+    },
+    "userIdRef": {
+      "name": "userId",
+      "in": "query",
+      "description": "ID of the user",
+      "required": true,
+      "type": "string"
+    },
+    "externalRef": {
+      "$ref": "./ex.json#/externalParameter"
+    }
+  }
+}

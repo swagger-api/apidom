@@ -1,0 +1,6 @@
+{
+  "swagger": "2.0",
+  "info": { "title": "External OpenAPI 3.1 document", "version": "1.0.0" },
+  "paths": {},
+  "definitions": { "Owner": { "$ref": "./api.json#/components/schemas/Owner" } }
+}

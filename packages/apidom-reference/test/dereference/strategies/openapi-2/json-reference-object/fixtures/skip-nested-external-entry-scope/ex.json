@@ -1,0 +1,18 @@
+{
+  "swagger": "2.0",
+  "definitions": {
+    "Holder": {
+      "properties": {
+        "p": {
+          "$ref": "#/definitions/Alias"
+        }
+      }
+    },
+    "Alias": {
+      "$ref": "#/definitions/Target"
+    },
+    "Target": {
+      "type": "string"
+    }
+  }
+}

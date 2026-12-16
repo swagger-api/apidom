@@ -12,6 +12,7 @@ import {
 } from '@swagger-api/apidom-core';
 
 import * as adapter from '../../src/adapter-node.ts';
+import aliasesSuite from '../shared/aliases.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const spec = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'sample-data.yaml')).toString();
@@ -217,10 +218,16 @@ describe('adapter-node', function () {
   });
 
   context('given an alias', function () {
-    specify('should analyze alias as string', async function () {
+    specify('should analyze unresolved alias as string and report an error', async function () {
       const result = await adapter.parse('*alias');
       assert.isTrue(isStringElement(result.result));
+      assert.strictEqual(toValue(result.result), '*alias');
+      assert.deepEqual(result.errors.toValue(), ['Unresolved alias "*alias"']);
     });
+  });
+
+  context('anchors and aliases', function () {
+    aliasesSuite(() => adapter);
   });
 
   context('given single-quote scalar containing only space characters', function () {

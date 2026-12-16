@@ -6,6 +6,7 @@ import {
   isStringElement,
   isMemberElement,
   isElement,
+  isObjectElement,
   IdentityManager,
   visit,
   cloneShallow,
@@ -63,6 +64,28 @@ export const mutationReplacer = (
 };
 
 /**
+ * Input of the `strategyOpts['openapi-2'].fragmentTransformer` option.
+ * @public
+ */
+export interface FragmentTransformerInput {
+  /** The referenced fragment, as found in its document (generic or semantic ApiDOM). */
+  readonly fragment: Element;
+  /** The root element of the document that contains the fragment. */
+  readonly document: Element;
+  /** The resolved URI of the reference, including its fragment. */
+  readonly uri: string;
+  /** The OpenAPI 2.0 element type the fragment is referenced as (e.g. `schema`, `parameter`, `pathItem`). */
+  readonly referencedElementType: string;
+}
+
+/**
+ * Transforms a referenced fragment before it is refracted and transcluded.
+ * Returning a generic element lets the dereference refract it as `referencedElementType`.
+ * @public
+ */
+export type FragmentTransformer = (input: FragmentTransformerInput) => Element | Promise<Element>;
+
+/**
  * @public
  */
 export interface OpenAPI2DereferenceVisitorOptions {
@@ -75,6 +98,9 @@ export interface OpenAPI2DereferenceVisitorOptions {
   readonly errorContext?: Element[];
   readonly errorPropagationCache?: Map<Element, unknown[]>;
   readonly pendingPropagations?: Array<{ referencingElement: Element; referencedElement: Element }>;
+  readonly skippedReferences?: Set<Element>;
+  readonly skippedReferenceIds?: Map<string, Element>;
+  readonly skipsExternalLocally?: boolean;
 }
 
 /**
@@ -102,6 +128,25 @@ class OpenAPI2DereferenceVisitor {
     referencedElement: Element;
   }> = [];
 
+  /**
+   * Reference, JSON Reference and Path Item elements a visitor deliberately left unresolved
+   * (because of `resolve.internal` / `resolve.external`). Shared with nested visitors so a visitor
+   * with a different base URI never re-resolves them, e.g. when an inlined Path Item is traversed
+   * again.
+   */
+  protected readonly skippedReferences: Set<Element>;
+
+  /**
+   * The `skippedReferences` by their identity, which a copy of one carries in its `meta`. Shared
+   * with nested visitors, so a copy made by `fragmentTransformer` stays unresolved as well.
+   */
+  protected readonly skippedReferenceIds: Map<string, Element>;
+
+  /**
+   * Whether external resolution is disabled only for this nested visit (`skipNestedExternal`).
+   */
+  protected readonly skipsExternalLocally: boolean;
+
   constructor({
     reference,
     namespace,
@@ -112,6 +157,9 @@ class OpenAPI2DereferenceVisitor {
     errorContext = [],
     errorPropagationCache = new Map(),
     pendingPropagations = [],
+    skippedReferences = new Set(),
+    skippedReferenceIds = new Map(),
+    skipsExternalLocally = false,
   }: OpenAPI2DereferenceVisitorOptions) {
     this.indirections = indirections;
     this.namespace = namespace;
@@ -122,6 +170,103 @@ class OpenAPI2DereferenceVisitor {
     this.errorContext = errorContext;
     this.errorPropagationCache = errorPropagationCache;
     this.pendingPropagations = pendingPropagations;
+    this.skippedReferences = skippedReferences;
+    this.skippedReferenceIds = skippedReferenceIds;
+    this.skipsExternalLocally = skipsExternalLocally;
+  }
+
+  /**
+   * Records a reference this visitor leaves unresolved, and, outside the entry document, the
+   * document it is written in (`ref-origin`), which inlining would otherwise lose. An external
+   * reference skipped only because of `skipNestedExternal` is not recorded: the visit of its own
+   * position may resolve it.
+   */
+  protected markSkipped(element: Element, isExternalReference: boolean): void {
+    if (isExternalReference && this.skipsExternalLocally) return;
+    if (this.reference !== this.reference.refSet?.rootRef && !element.meta.hasKey('ref-origin')) {
+      element.setMetaProperty('ref-origin', this.reference.uri);
+    }
+    this.addSkipped(element);
+  }
+
+  /**
+   * Records a reference left unresolved, under an identity kept in its `meta`, so that copies of
+   * it can be recognized.
+   */
+  protected addSkipped(element: Element): void {
+    this.skippedReferences.add(element);
+    if (!element.meta.hasKey('id')) {
+      element.setMetaProperty('id', toValue(identityManager.identify(element)));
+    }
+    this.skippedReferenceIds.set(toValue(element.meta.get('id')), element);
+  }
+
+  /**
+   * Marks as skipped the unchanged copies of skipped references inside a transformed fragment: a
+   * copy that keeps both the identity and the `$ref` of a skipped reference. A reference the
+   * transformer replaced or changed is resolved as usual.
+   */
+  protected markSkippedCopies(transformed: Element): void {
+    if (this.skippedReferenceIds.size === 0) return;
+
+    const visited = new Set<Element>();
+    const walk = (element: unknown): void => {
+      if (!isElement(element) || visited.has(element)) return;
+      visited.add(element);
+
+      if (
+        isObjectElement(element) &&
+        !this.skippedReferences.has(element) &&
+        element.meta.hasKey('id')
+      ) {
+        const original = this.skippedReferenceIds.get(toValue(element.meta.get('id')));
+
+        if (
+          original !== undefined &&
+          isStringElement(element.get('$ref')) &&
+          toValue(element.get('$ref')) === toValue((original as ObjectElement).get('$ref'))
+        ) {
+          const origin = original.meta.get('ref-origin');
+          if (origin !== undefined && !element.meta.hasKey('ref-origin')) {
+            element.setMetaProperty('ref-origin', toValue(origin));
+          }
+          this.skippedReferences.add(element);
+        }
+      }
+
+      const { content } = element as Element & { content: unknown };
+      if (Array.isArray(content)) {
+        content.forEach(walk);
+      } else if (isMemberElement(element)) {
+        walk(element.key);
+        walk(element.value);
+      } else {
+        walk(content);
+      }
+    };
+
+    walk(transformed);
+  }
+
+  /**
+   * Whether the nested visit of a referenced fragment has external resolution disabled only
+   * because of `skipNestedExternal`.
+   */
+  protected nestedSkipsExternalLocally(referencingElement: ObjectElement): boolean {
+    return (
+      this.skipsExternalLocally ||
+      (this.options.resolve.external &&
+        !this.getNestedVisitorOptions(referencingElement).resolve.external)
+    );
+  }
+
+  /**
+   * Whether a reference into the document being traversed is followed although external
+   * resolution is disabled: `skipNestedExternal` only skips other documents, also when
+   * `internalScope: 'entry'` classifies the reference as external.
+   */
+  protected followsWithinDocument(retrievalURI: string): boolean {
+    return this.skipsExternalLocally && url.stripHash(this.reference.uri) === retrievalURI;
   }
 
   protected popErrorContext(el: Element) {
@@ -240,6 +385,100 @@ class OpenAPI2DereferenceVisitor {
     return url.resolve(this.reference.uri, url.sanitize(url.stripHash(uri)));
   }
 
+  /**
+   * The resolved URI of a `$ref`: its retrieval URI followed by the `$ref`'s fragment, if any.
+   */
+  protected toReferenceURI(retrievalURI: string, $ref: string): string {
+    const hashIndex = $ref.indexOf('#');
+    return hashIndex === -1 ? retrievalURI : `${retrievalURI}${$ref.slice(hashIndex)}`;
+  }
+
+  /**
+   * Determines whether a retrieval URI is internal for the purpose of the
+   * `resolve.internal` and `resolve.external` options.
+   *
+   * By default (`internalScope: 'document'`) a reference is internal when it points into
+   * the document currently being traversed. With `internalScope: 'entry'` only references
+   * pointing into the entry document are internal, so references internal to external
+   * documents are treated as external.
+   */
+  protected isInternalRetrievalURI(retrievalURI: string): boolean {
+    const internalScope = this.options.dereference.strategyOpts['openapi-2']?.internalScope;
+    const entryURI = this.reference.refSet?.rootRef?.uri;
+
+    if (internalScope === 'entry' && typeof entryURI === 'string') {
+      return url.stripHash(entryURI) === retrievalURI;
+    }
+
+    return url.stripHash(this.reference.uri) === retrievalURI;
+  }
+
+  /**
+   * Carries the skip state of a transformed fragment through its refraction, which creates new
+   * elements: the refracted root takes the state of the fragment, and its unchanged copies of
+   * skipped references, which keep their identity in `meta`, are marked as well.
+   */
+  protected markRefractedSkipped(fragment: Element, refracted: Element): void {
+    if (refracted === fragment) return;
+    if (this.skippedReferences.has(fragment) && !this.skippedReferences.has(refracted)) {
+      const origin = fragment.meta.get('ref-origin');
+      if (origin !== undefined && !refracted.meta.hasKey('ref-origin')) {
+        refracted.setMetaProperty('ref-origin', toValue(origin));
+      }
+      this.skippedReferences.add(refracted);
+    }
+    this.markSkippedCopies(refracted);
+  }
+
+  /**
+   * Applies the optional `strategyOpts['openapi-2'].fragmentTransformer` to a referenced fragment.
+   * The result is cached per referenced URI and element type, so every fragment is transformed
+   * once, and repeated (including circular) references resolve to the same transformed element.
+   */
+  protected async transformFragment(
+    fragment: Element,
+    reference: Reference,
+    uri: string,
+    referencedElementType: string,
+  ): Promise<Element> {
+    const fragmentTransformer: FragmentTransformer | undefined =
+      this.options.dereference.strategyOpts['openapi-2']?.fragmentTransformer;
+
+    if (typeof fragmentTransformer !== 'function') {
+      return fragment;
+    }
+
+    // keyed by URI: the element at a URI is replaced once the references inside it are resolved
+    const cacheKey = `fragment-transformer-${referencedElementType}-${uri}`;
+
+    if (this.refractCache.has(cacheKey)) {
+      return this.refractCache.get(cacheKey)!;
+    }
+
+    const transformed = await fragmentTransformer({
+      fragment,
+      document: reference.value.result as Element,
+      uri,
+      referencedElementType,
+    });
+    // copies of skipped references are recognized by identity: mark them before it is replaced
+    if (transformed !== fragment) {
+      this.markSkippedCopies(transformed);
+    }
+    // a copy of the fragment carries its identity, which the caches keyed by identity would mix up
+    if (
+      transformed !== fragment &&
+      transformed.meta.hasKey('id') &&
+      toValue(transformed.id) === toValue(fragment.id)
+    ) {
+      transformed.setMetaProperty('id', identityManager.generateId());
+    }
+    transformed.id = identityManager.identify(transformed);
+    this.refractCache.set(cacheKey, transformed);
+
+    return transformed;
+  }
+
   protected async toReference(uri: string): Promise<Reference> {
     // detect maximum depth of resolution
     if (this.reference.depth >= this.options.resolve.maxDepth) {
@@ -320,19 +559,30 @@ class OpenAPI2DereferenceVisitor {
       return false;
     }
 
+    // skip referencing element another visitor deliberately left unresolved
+    if (this.skippedReferences.has(referencingElement)) {
+      return false;
+    }
+
     const [ancestorsLineage, directAncestors] = this.toAncestorLineage([...ancestors, parent]);
 
     const retrievalURI = this.toBaseURI(toValue(referencingElement.$ref));
-    const isInternalReference = url.stripHash(this.reference.uri) === retrievalURI;
+    const isInternalReference = this.isInternalRetrievalURI(retrievalURI);
     const isExternalReference = !isInternalReference;
 
     // ignore resolving internal Reference Objects
     if (!this.options.resolve.internal && isInternalReference) {
+      this.markSkipped(referencingElement, false);
       // skip traversing this reference element and all it's child elements
       return false;
     }
     // ignore resolving external Reference Objects
-    if (!this.options.resolve.external && isExternalReference) {
+    if (
+      !this.options.resolve.external &&
+      isExternalReference &&
+      !this.followsWithinDocument(retrievalURI)
+    ) {
+      this.markSkipped(referencingElement, true);
       // skip traversing this reference element and all it's child elements
       return false;
     }
@@ -368,7 +618,27 @@ class OpenAPI2DereferenceVisitor {
     }
 
     referencedElement.id = identityManager.identify(referencedElement);
+    const fragment = referencedElement;
 
+    try {
+      referencedElement = await this.transformFragment(
+        referencedElement,
+        reference,
+        this.toReferenceURI(retrievalURI, toValue(referencingElement.$ref)),
+        toValue(referencingElement.meta.get('referenced-element')),
+      );
+    } catch (error) {
+      this.indirections.pop();
+      return this.handleDereferenceError(error, referencingElement, {
+        directAncestors,
+        isExternalReference,
+      });
+    }
+
+    // a transformed fragment is a new element, which the traversal of its document never reaches
+    const isTransformed = referencedElement !== fragment;
+
+    const unrefracted = referencedElement;
     /**
      * Applying semantics to a referenced element if semantics are missing.
      */
@@ -389,6 +659,9 @@ class OpenAPI2DereferenceVisitor {
         referencedElement = ElementClass.refract(referencedElement);
         this.refractCache.set(cacheKey, referencedElement);
       }
+    }
+    if (isTransformed) {
+      this.markRefractedSkipped(unrefracted, referencedElement);
     }
 
     // detect direct or circular reference
@@ -454,9 +727,14 @@ class OpenAPI2DereferenceVisitor {
      */
     const isNonEntryDocument = url.stripHash(reference.refSet!.rootRef!.uri) !== reference.uri;
     const shouldDetectCircular = ['error', 'replace'].includes(this.options.dereference.circular);
+    // with internalScope 'entry', a reference back into the entry document is internal, but its
+    // children must still be resolved against the entry document
+    const isCrossingDocument = url.stripHash(this.reference.uri) !== retrievalURI;
     if (
       (isExternalReference ||
+        isCrossingDocument ||
         isNonEntryDocument ||
+        isTransformed ||
         isReferenceElement(referencedElement) ||
         shouldDetectCircular) &&
       !ancestorsLineage.includesCycle(referencedElement)
@@ -475,6 +753,9 @@ class OpenAPI2DereferenceVisitor {
         errorContext: this.errorContext,
         errorPropagationCache: this.errorPropagationCache,
         pendingPropagations: this.pendingPropagations,
+        skippedReferences: this.skippedReferences,
+        skippedReferenceIds: this.skippedReferenceIds,
+        skipsExternalLocally: this.nestedSkipsExternalLocally(referencingElement),
       });
       try {
         referencedElement = await visitAsync(referencedElement, visitor, {
@@ -517,6 +798,13 @@ class OpenAPI2DereferenceVisitor {
       cloneDeep(identityManager.identify(referencingElement)),
     );
 
+    // the copy of a reference left unresolved stays unresolved, and keeps the document it is written in
+    if (this.skippedReferences.has(referencedElement)) {
+      const origin = referencedElement.meta.get('ref-origin');
+      if (origin !== undefined) mergedElement.setMetaProperty('ref-origin', toValue(origin));
+      this.addSkipped(mergedElement);
+    }
+
     /**
      * Transclude referencing element with merged referenced element.
      */
@@ -546,19 +834,30 @@ class OpenAPI2DereferenceVisitor {
       return false;
     }
 
+    // skip referencing element another visitor deliberately left unresolved
+    if (this.skippedReferences.has(referencingElement)) {
+      return undefined;
+    }
+
     const [ancestorsLineage, directAncestors] = this.toAncestorLineage([...ancestors, parent]);
 
     const retrievalURI = this.toBaseURI(toValue(referencingElement.$ref));
-    const isInternalReference = url.stripHash(this.reference.uri) === retrievalURI;
+    const isInternalReference = this.isInternalRetrievalURI(retrievalURI);
     const isExternalReference = !isInternalReference;
 
     // ignore resolving internal Path Item Objects
     if (!this.options.resolve.internal && isInternalReference) {
+      this.markSkipped(referencingElement, false);
       // skip traversing this Path Item element but traverse all it's child elements
       return undefined;
     }
     // ignore resolving external Path Item Objects
-    if (!this.options.resolve.external && isExternalReference) {
+    if (
+      !this.options.resolve.external &&
+      isExternalReference &&
+      !this.followsWithinDocument(retrievalURI)
+    ) {
+      this.markSkipped(referencingElement, true);
       // skip traversing this Path Item element but traverse all it's child elements
       return undefined;
     }
@@ -593,7 +892,27 @@ class OpenAPI2DereferenceVisitor {
       });
     }
     referencedElement.id = identityManager.identify(referencedElement);
+    const fragment = referencedElement;
 
+    try {
+      referencedElement = await this.transformFragment(
+        referencedElement,
+        reference,
+        this.toReferenceURI(retrievalURI, toValue(referencingElement.$ref)),
+        'pathItem',
+      );
+    } catch (error) {
+      this.indirections.pop();
+      return this.handleDereferenceError(error, referencingElement, {
+        directAncestors,
+        isExternalReference,
+      });
+    }
+
+    // a transformed fragment is a new element, which the traversal of its document never reaches
+    const isTransformed = referencedElement !== fragment;
+
+    const unrefracted = referencedElement;
     /**
      * Applying semantics to a referenced element if semantics are missing.
      */
@@ -606,6 +925,9 @@ class OpenAPI2DereferenceVisitor {
         referencedElement = PathItemElement.refract(referencedElement);
         this.refractCache.set(cacheKey, referencedElement);
       }
+    }
+    if (isTransformed) {
+      this.markRefractedSkipped(unrefracted, referencedElement);
     }
 
     // detect direct or indirect reference
@@ -671,9 +993,14 @@ class OpenAPI2DereferenceVisitor {
      */
     const isNonEntryDocument = url.stripHash(reference.refSet!.rootRef!.uri) !== reference.uri;
     const shouldDetectCircular = ['error', 'replace'].includes(this.options.dereference.circular);
+    // with internalScope 'entry', a reference back into the entry document is internal, but its
+    // children must still be resolved against the entry document
+    const isCrossingDocument = url.stripHash(this.reference.uri) !== retrievalURI;
     if (
       (isExternalReference ||
+        isCrossingDocument ||
         isNonEntryDocument ||
+        isTransformed ||
         (isPathItemElement(referencedElement) && isStringElement(referencedElement.$ref)) ||
         shouldDetectCircular) &&
       !ancestorsLineage.includesCycle(referencedElement)
@@ -692,6 +1019,9 @@ class OpenAPI2DereferenceVisitor {
         errorContext: this.errorContext,
         errorPropagationCache: this.errorPropagationCache,
         pendingPropagations: this.pendingPropagations,
+        skippedReferences: this.skippedReferences,
+        skippedReferenceIds: this.skippedReferenceIds,
+        skipsExternalLocally: this.nestedSkipsExternalLocally(referencingElement),
       });
       try {
         referencedElement = await visitAsync(referencedElement, visitor, {
@@ -714,6 +1044,15 @@ class OpenAPI2DereferenceVisitor {
     }
 
     this.indirections.pop();
+
+    // with internalScope 'entry', a referenced Path Item left unresolved keeps its own `$ref`, and
+    // the document it is written in
+    const skippedTarget =
+      this.options.dereference.strategyOpts['openapi-2']?.internalScope === 'entry' &&
+      isPathItemElement(referencedElement) &&
+      this.skippedReferences.has(referencedElement)
+        ? referencedElement
+        : undefined;
 
     // merge fields from referenced Path Item with referencing one
     if (isPathItemElement(referencedElement)) {
@@ -746,6 +1085,13 @@ class OpenAPI2DereferenceVisitor {
       referencedElement = mergedElement;
     }
 
+    if (skippedTarget !== undefined && isPathItemElement(referencedElement)) {
+      referencedElement.set('$ref', skippedTarget.get('$ref'));
+      const origin = skippedTarget.meta.get('ref-origin');
+      if (origin !== undefined) referencedElement.setMetaProperty('ref-origin', toValue(origin));
+      this.addSkipped(referencedElement);
+    }
+
     /**
      * Transclude referencing element with merged referenced element.
      */
@@ -770,19 +1116,30 @@ class OpenAPI2DereferenceVisitor {
       return false;
     }
 
+    // skip referencing element another visitor deliberately left unresolved
+    if (this.skippedReferences.has(referencingElement)) {
+      return false;
+    }
+
     const [ancestorsLineage, directAncestors] = this.toAncestorLineage([...ancestors, parent]);
 
     const retrievalURI = this.toBaseURI(toValue(referencingElement.$ref));
-    const isInternalReference = url.stripHash(this.reference.uri) === retrievalURI;
+    const isInternalReference = this.isInternalRetrievalURI(retrievalURI);
     const isExternalReference = !isInternalReference;
 
     // ignore resolving internal JSONReference Objects
     if (!this.options.resolve.internal && isInternalReference) {
+      this.markSkipped(referencingElement, false);
       // skip traversing this JSONReference element and all it's child elements
       return false;
     }
     // ignore resolving external JSONReference Objects
-    if (!this.options.resolve.external && isExternalReference) {
+    if (
+      !this.options.resolve.external &&
+      isExternalReference &&
+      !this.followsWithinDocument(retrievalURI)
+    ) {
+      this.markSkipped(referencingElement, true);
       // skip traversing this JSONReference element and all it's child elements
       return false;
     }
@@ -816,13 +1173,33 @@ class OpenAPI2DereferenceVisitor {
       });
     }
     referencedElement.id = identityManager.identify(referencedElement);
+    const fragment = referencedElement;
 
+    try {
+      referencedElement = await this.transformFragment(
+        referencedElement,
+        reference,
+        this.toReferenceURI(retrievalURI, toValue(referencingElement.$ref)),
+        toValue(referencingElement.meta.get('referenced-element')),
+      );
+    } catch (error) {
+      this.indirections.pop();
+      return this.handleDereferenceError(error, referencingElement, {
+        directAncestors,
+        isExternalReference,
+      });
+    }
+
+    // a transformed fragment is a new element, which the traversal of its document never reaches
+    const isTransformed = referencedElement !== fragment;
+
+    const unrefracted = referencedElement;
     /**
      * Applying semantics to a referenced element if semantics are missing.
      */
     if (isPrimitiveElement(referencedElement)) {
       const referencedElementType = toValue(referencingElement.meta.get('referenced-element'));
-      const cacheKey = `path-item-${toValue(identityManager.identify(referencedElement))}`;
+      const cacheKey = `${referencedElementType}-${toValue(identityManager.identify(referencedElement))}`;
 
       if (this.refractCache.has(cacheKey)) {
         referencedElement = this.refractCache.get(cacheKey)!;
@@ -837,6 +1214,9 @@ class OpenAPI2DereferenceVisitor {
         referencedElement = ElementClass.refract(referencedElement);
         this.refractCache.set(cacheKey, referencedElement);
       }
+    }
+    if (isTransformed) {
+      this.markRefractedSkipped(unrefracted, referencedElement);
     }
 
     // detect direct or circular reference
@@ -902,9 +1282,14 @@ class OpenAPI2DereferenceVisitor {
      */
     const isNonEntryDocument = url.stripHash(reference.refSet!.rootRef!.uri) !== reference.uri;
     const shouldDetectCircular = ['error', 'replace'].includes(this.options.dereference.circular);
+    // with internalScope 'entry', a reference back into the entry document is internal, but its
+    // children must still be resolved against the entry document
+    const isCrossingDocument = url.stripHash(this.reference.uri) !== retrievalURI;
     if (
       (isExternalReference ||
+        isCrossingDocument ||
         isNonEntryDocument ||
+        isTransformed ||
         isJSONReferenceElement(referencedElement) ||
         shouldDetectCircular) &&
       !ancestorsLineage.includesCycle(referencedElement)
@@ -923,6 +1308,9 @@ class OpenAPI2DereferenceVisitor {
         errorContext: this.errorContext,
         errorPropagationCache: this.errorPropagationCache,
         pendingPropagations: this.pendingPropagations,
+        skippedReferences: this.skippedReferences,
+        skippedReferenceIds: this.skippedReferenceIds,
+        skipsExternalLocally: this.nestedSkipsExternalLocally(referencingElement),
       });
       try {
         referencedElement = await visitAsync(referencedElement, visitor, {
@@ -964,6 +1352,13 @@ class OpenAPI2DereferenceVisitor {
       'ref-referencing-element-id',
       cloneDeep(identityManager.identify(referencingElement)),
     );
+
+    // the copy of a reference left unresolved stays unresolved, and keeps the document it is written in
+    if (this.skippedReferences.has(referencedElement)) {
+      const origin = referencedElement.meta.get('ref-origin');
+      if (origin !== undefined) mergedElement.setMetaProperty('ref-origin', toValue(origin));
+      this.addSkipped(mergedElement);
+    }
 
     /**
      * Transclude referencing element with merged referenced element.

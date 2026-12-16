@@ -1,0 +1,8 @@
+{
+  "swagger": "2.0",
+  "info": { "title": "draft4", "version": "1.0.0" },
+  "paths": {},
+  "definitions": {
+    "Legacy": { "$ref": "../../../json-schema-2020-12-to-openapi-3-0/fixtures/e2e/draft4.json#/definitions/Legacy" }
+  }
+}

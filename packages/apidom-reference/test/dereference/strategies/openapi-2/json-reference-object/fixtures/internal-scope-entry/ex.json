@@ -1,0 +1,18 @@
+{
+  "definitions": {
+    "Pet": {
+      "type": "object",
+      "properties": {
+        "tag": {
+          "$ref": "#/definitions/Tag"
+        },
+        "owner": {
+          "$ref": "./entry.json#/definitions/Owner"
+        }
+      }
+    },
+    "Tag": {
+      "type": "string"
+    }
+  }
+}

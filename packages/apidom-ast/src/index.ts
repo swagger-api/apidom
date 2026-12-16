@@ -77,6 +77,10 @@ export {
 } from './yaml/nodes/predicates.ts';
 export { default as YamlError } from './yaml/errors/YamlError.ts';
 export { default as YamlReferenceError } from './yaml/errors/YamlReferenceError.ts';
+export type {
+  YamlReferenceErrorOptions,
+  YamlReferenceErrorReason,
+} from './yaml/errors/YamlReferenceError.ts';
 export { default as YamlSchemaError } from './yaml/errors/YamlSchemaError.ts';
 export { default as YamlTagError } from './yaml/errors/YamlTagError.ts';
 export type { YamlTagErrorOptions } from './yaml/errors/YamlTagError.ts';

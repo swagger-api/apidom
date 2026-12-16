@@ -33,8 +33,6 @@ export interface ReferenceManagerOptions {
  * @public
  */
 class ReferenceManager {
-  public static readonly defaultMaxAliasExpansion = 10000;
-
   public readonly maxAliasExpansion: number;
 
   protected readonly anchors: Map<string, AnchorEntry> = new Map();
@@ -51,9 +49,7 @@ class ReferenceManager {
    */
   protected readonly subtreeSizes: WeakMap<object, number> = new WeakMap();
 
-  constructor({
-    maxAliasExpansion = ReferenceManager.defaultMaxAliasExpansion,
-  }: ReferenceManagerOptions = {}) {
+  constructor({ maxAliasExpansion = 10000 }: ReferenceManagerOptions = {}) {
     this.maxAliasExpansion = maxAliasExpansion;
   }
 

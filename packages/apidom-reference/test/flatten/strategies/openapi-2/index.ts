@@ -160,15 +160,11 @@ describe('flatten', function () {
             assert.deepEqual(toValue(parseResult.api).definitions, {
               inline_response_200: {
                 type: 'object',
-                properties: { child: ref('inline_response_200_child') },
+                properties: { child: ref('inline_response_200_child_child') },
               },
-              inline_response_200_child: {
+              inline_response_200_child_child: {
                 type: 'object',
-                properties: { child: ref('inline_response_200_child_child_child') },
-              },
-              inline_response_200_child_child_child: {
-                type: 'object',
-                properties: { child: ref('inline_response_200_child_child_child') },
+                properties: { child: ref('inline_response_200_child_child') },
               },
             });
           });

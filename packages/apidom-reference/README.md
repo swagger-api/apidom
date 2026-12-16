@@ -599,6 +599,28 @@ await parse('/home/user/oas.json', {
 });
 ```
 
+Parser plugin options:
+
+Option | Type | Default | Description
+--- | --- | --- | ---
+`allowEmpty` | `Boolean` | `true` | Whether to allow "empty" files, including zero-byte files.
+`sourceMap` | `Boolean` | `false` | Whether to generate source maps during parsing.
+<a name="maxAliasExpansion"></a>`maxAliasExpansion` | `Number` | `10000` | YAML parser plugins only. Maximum number of YAML AST nodes, including key-value pairs, comments and punctuation, that alias expansion may add to a document. Aliases over the limit are kept as their text and reported by an error annotation. `-1` disables the limit. See [@swagger-api/apidom-parser-adapter-yaml-1-2](https://github.com/swagger-api/apidom/tree/main/packages/apidom-parser-adapter-yaml-1-2#anchors-and-aliases).
+
+Untrusted YAML documents can use nested aliases to expand exponentially ("billion laughs");
+`maxAliasExpansion` keeps parsing them bounded:
+
+```js
+import { parse } from '@swagger-api/apidom-reference';
+
+await parse('/home/user/oas.yaml', {
+  parse: {
+    mediaType: 'application/vnd.oai.openapi+yaml;version=3.1.0',
+    parserOpts: { maxAliasExpansion: 1000 },
+  },
+});
+```
+
 ### Creating new parser plugin
 
 Parse component can be extended by additional parser plugins. Every parser plugin is an object that

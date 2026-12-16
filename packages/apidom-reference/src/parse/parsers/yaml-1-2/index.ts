@@ -15,7 +15,13 @@ export type { default as File, FileOptions } from '../../../File.ts';
 /**
  * @public
  */
-export interface YAMLParserOptions extends Omit<ParserOptions, 'name'> {}
+export interface YAMLParserOptions extends Omit<ParserOptions, 'name'> {
+  /**
+   * Maximum number of YAML AST nodes that alias expansion may add to a document;
+   * `-1` disables the limit. Defaults to 10 000.
+   */
+  readonly maxAliasExpansion?: number;
+}
 
 /**
  * @public
@@ -23,10 +29,22 @@ export interface YAMLParserOptions extends Omit<ParserOptions, 'name'> {}
 class YAML1Parser extends Parser {
   public refractorOpts!: object;
 
+  /**
+   * Maximum number of YAML AST nodes that alias expansion may add to a document;
+   * `-1` disables the limit. Defaults to 10 000.
+   */
+  public maxAliasExpansion?: number;
+
   constructor(options?: YAMLParserOptions) {
-    const { fileExtensions = [], mediaTypes = YAMLMediaTypes, ...rest } = options ?? {};
+    const {
+      fileExtensions = [],
+      maxAliasExpansion,
+      mediaTypes = YAMLMediaTypes,
+      ...rest
+    } = options ?? {};
 
     super({ ...rest, name: 'yaml-1-2', fileExtensions, mediaTypes });
+    this.maxAliasExpansion = maxAliasExpansion;
   }
 
   async canParse(file: File): Promise<boolean> {
@@ -46,7 +64,10 @@ class YAML1Parser extends Parser {
     const source = file.toString();
 
     try {
-      return await parse(source, { sourceMap: this.sourceMap });
+      return await parse(source, {
+        sourceMap: this.sourceMap,
+        maxAliasExpansion: this.maxAliasExpansion,
+      });
     } catch (error: unknown) {
       throw new ParserError(`Error parsing "${file.uri}"`, { cause: error });
     }

@@ -23,6 +23,9 @@ export type { Format } from './media-types.ts';
 export { default } from './namespace.ts';
 
 export { default as refractorPluginReplaceEmptyElement } from './refractor/plugins/replace-empty-element.ts';
+export { default as refractorPluginFlattenSchemas } from './refractor/plugins/flatten-schemas/index.ts';
+export type { PluginOptions as RefractorPluginFlattenSchemasOptions } from './refractor/plugins/flatten-schemas/index.ts';
+export { default as createToolbox } from './refractor/toolbox.ts';
 
 export { default as refract, createRefractor } from './refractor/index.ts';
 export { default as specificationObj } from './refractor/specification.ts';

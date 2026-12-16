@@ -1,0 +1,38 @@
+openapi: 3.0.4
+info:
+  title: Pet
+  version: '1.0'
+paths: {}
+components:
+  schemas:
+    Pet:
+      type: object
+      properties:
+        id:
+          type: integer
+        tag:
+          $ref: '#/components/schemas/Tag'
+    Tag:
+      type: object
+      properties:
+        label:
+          type: string
+  parameters:
+    Filter:
+      name: filter
+      in: query
+      schema:
+        type: object
+        properties:
+          q:
+            type: string
+  responses:
+    Created:
+      description: created
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              created:
+                type: boolean

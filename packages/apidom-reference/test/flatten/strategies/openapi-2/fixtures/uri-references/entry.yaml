@@ -1,0 +1,21 @@
+swagger: '2.0'
+info: {title: uri references, version: '1'}
+paths:
+  /pets:
+    get:
+      responses:
+        '200':
+          description: ok
+          schema:
+            type: object
+            properties:
+              id:
+                type: integer
+definitions:
+  Pet:
+    type: object
+    properties:
+      idref:
+        $ref: ./entry.yaml#/paths/~1pets/get/responses/200/schema/properties/id
+      other:
+        $ref: ./ext.yaml#/definitions/Other

@@ -1,0 +1,13 @@
+Response:
+  description: ok
+  content:
+    application/json:
+      schema:
+        $ref: '#/Alias'
+Alias:
+  $ref: '#/Node'
+Node:
+  type: object
+  properties:
+    child:
+      $ref: '#/Node'

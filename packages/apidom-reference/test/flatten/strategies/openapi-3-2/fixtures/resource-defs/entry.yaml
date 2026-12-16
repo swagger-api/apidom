@@ -1,0 +1,12 @@
+openapi: 3.2.0
+info: {title: resource defs, version: '1'}
+paths:
+  /res:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: ./ext.yaml#/components/schemas/Resource

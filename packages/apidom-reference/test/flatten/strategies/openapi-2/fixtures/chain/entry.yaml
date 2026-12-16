@@ -1,0 +1,12 @@
+swagger: '2.0'
+info:
+  title: chain
+  version: '1'
+paths:
+  /a:
+    get:
+      responses:
+        '200':
+          description: ok
+          schema:
+            $ref: './models.yaml#/definitions/Alias'

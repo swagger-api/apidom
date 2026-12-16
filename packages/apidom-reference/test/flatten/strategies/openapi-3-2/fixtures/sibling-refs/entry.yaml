@@ -1,0 +1,12 @@
+openapi: 3.2.0
+info: {title: sibling refs, version: '1'}
+components:
+  schemas:
+    Owner:
+      type: object
+      properties:
+        pet:
+          $ref: ./ext.yaml#/components/schemas/Wrap
+          properties:
+            name:
+              $ref: ./name.yaml

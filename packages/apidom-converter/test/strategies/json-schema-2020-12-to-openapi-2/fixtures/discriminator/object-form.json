@@ -1,0 +1,12 @@
+{
+  "swagger": "2.0",
+  "info": { "title": "Discriminator Object", "version": "1.0.0" },
+  "paths": {},
+  "definitions": {
+    "Pet": {
+      "type": "object",
+      "discriminator": { "propertyName": "kind", "mapping": { "cat": "./cat.json#/Cat" } },
+      "properties": { "kind": { "type": "string" } }
+    }
+  }
+}

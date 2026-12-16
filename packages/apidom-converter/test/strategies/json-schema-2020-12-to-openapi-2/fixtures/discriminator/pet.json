@@ -1,0 +1,8 @@
+{
+  "Pet": {
+    "type": "object",
+    "required": ["kind"],
+    "discriminator": "kind",
+    "properties": { "kind": { "type": "string" } }
+  }
+}

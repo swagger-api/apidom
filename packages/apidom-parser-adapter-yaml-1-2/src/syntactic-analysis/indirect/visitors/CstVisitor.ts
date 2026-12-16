@@ -12,6 +12,7 @@ import {
   YamlKeyValuePair,
   YamlMapping,
   YamlNodeKind,
+  YamlReferenceError,
   YamlReferenceManager,
   YamlScalar,
   YamlSequence,
@@ -21,6 +22,8 @@ import {
   YamlTag,
 } from '@swagger-api/apidom-ast';
 import type {
+  YamlAliasOptions,
+  YamlAnchorEntry,
   YamlAnchorOptions,
   YamlDirectiveOptions,
   YamlKeyValuePairOptions,
@@ -28,7 +31,7 @@ import type {
   YamlScalarOptions,
   YamlTagOptions,
 } from '@swagger-api/apidom-ast';
-import { assignSourceMap } from '@swagger-api/apidom-core';
+import { AnnotationElement, assignSourceMap } from '@swagger-api/apidom-core';
 
 import TreeCursorSyntaxNode from '../../TreeCursorSyntaxNode.ts';
 
@@ -52,6 +55,8 @@ class CstVisitor {
 
   private static isSequence = this.isKind('sequence');
 
+  private static isAlias = this.isKind('alias');
+
   private static isKind(ending: string) {
     return (node: unknown) =>
       node != null &&
@@ -62,8 +67,15 @@ class CstVisitor {
   }
 
   private static kindNodeToYamlAnchor(node: TreeCursorSyntaxNode): YamlAnchor | undefined {
-    const { anchor: anchorNode } = node;
+    // an empty anchored flow node is represented by the anchor token itself
+    const anchorNode = node.type === 'anchor' ? node : node.anchor;
 
+    return CstVisitor.anchorNodeToYamlAnchor(anchorNode);
+  }
+
+  private static anchorNodeToYamlAnchor(
+    anchorNode: TreeCursorSyntaxNode | undefined,
+  ): YamlAnchor | undefined {
     if (typeof anchorNode === 'undefined') return undefined;
     return new YamlAnchor(
       assignSourceMap(
@@ -107,6 +119,32 @@ class CstVisitor {
   public schema!: any;
 
   public referenceManager!: YamlReferenceManager;
+
+  /**
+   * Anchor entries of the collections being built, innermost last.
+   * Pushed on collection enter and popped on collection leave; `undefined` for unanchored ones.
+   */
+  protected readonly openCollectionAnchors: (YamlAnchorEntry | undefined)[] = [];
+
+  public sourceMap: boolean = false;
+
+  /**
+   * Annotations produced while building the YAML AST (e.g. unresolved aliases).
+   */
+  public annotations: AnnotationElement[] = [];
+
+  protected processedDocumentCount: number = 0;
+
+  protected isAliasExpansionLimitReported: boolean = false;
+
+  protected readonly aliasExpansions: WeakSet<object> = new WeakSet();
+
+  /**
+   * Whether the node was produced by resolving an alias.
+   */
+  public isAliasExpansion(node: unknown): boolean {
+    return typeof node === 'object' && node !== null && this.aliasExpansions.has(node);
+  }
 
   public readonly stream = {
     enter: (node: TreeCursorSyntaxNode): YamlStream => {
@@ -189,6 +227,11 @@ class CstVisitor {
 
   public readonly document = {
     enter: (node: TreeCursorSyntaxNode): YamlDocument => {
+      // anchors are scoped to a single document
+      this.referenceManager.reset();
+      this.openCollectionAnchors.length = 0;
+      this.processedDocumentCount += 1;
+
       return new YamlDocument(
         assignSourceMap(
           {
@@ -218,14 +261,16 @@ class CstVisitor {
       if (
         CstVisitor.isScalar(kindCandidate) ||
         CstVisitor.isMapping(kindCandidate) ||
-        CstVisitor.isSequence(kindCandidate)
+        CstVisitor.isSequence(kindCandidate) ||
+        CstVisitor.isAlias(kindCandidate)
       ) {
         return node.children;
       }
       // kind node not present in flow node, creating empty node
       const emptyScalarNode = new YamlScalar({
         content: '',
-        anchor: CstVisitor.kindNodeToYamlAnchor(kindCandidate),
+        // properties without content: the anchor may be the last child itself
+        anchor: CstVisitor.anchorNodeToYamlAnchor(node.children.find(CstVisitor.isKind('anchor'))),
         tag: CstVisitor.kindNodeToYamlTag(kindCandidate),
         startPositionRow: kindCandidate.endPositionRow,
         startPositionColumn: kindCandidate.endPositionColumn,
@@ -273,7 +318,7 @@ class CstVisitor {
         ) as YamlNodeOptions,
       );
 
-      this.registerAnchor(mappingNode);
+      this.openAnchor(anchor);
 
       return this.schema.resolve(mappingNode);
     },
@@ -323,7 +368,7 @@ class CstVisitor {
         ) as YamlNodeOptions,
       );
 
-      this.registerAnchor(mappingNode);
+      this.openAnchor(anchor);
 
       return this.schema.resolve(mappingNode);
     },
@@ -378,7 +423,7 @@ class CstVisitor {
         ) as YamlNodeOptions,
       );
 
-      this.registerAnchor(sequenceNode);
+      this.openAnchor(anchor);
 
       return this.schema.resolve(sequenceNode);
     },
@@ -429,15 +474,24 @@ class CstVisitor {
         ) as YamlNodeOptions,
       );
 
-      this.registerAnchor(sequenceNode);
+      this.openAnchor(anchor);
 
       return this.schema.resolve(sequenceNode);
+    },
+  };
+
+  public readonly mapping = {
+    leave: (node: YamlMapping): void => {
+      // node is complete now that all child edits are applied
+      this.closeCollectionAnchor(node);
     },
   };
 
   public readonly sequence = {
     leave: (node: YamlSequence): void => {
       node.children = node.children.flat(+Infinity);
+      // node is complete now that all child edits are applied
+      this.closeCollectionAnchor(node);
     },
   };
 
@@ -458,9 +512,10 @@ class CstVisitor {
         ) as YamlScalarOptions,
       );
 
-      this.registerAnchor(scalarNode);
+      const resolvedScalarNode = this.schema.resolve(scalarNode);
+      this.registerAnchor(resolvedScalarNode);
 
-      return this.schema.resolve(scalarNode);
+      return resolvedScalarNode;
     },
   };
 
@@ -481,9 +536,10 @@ class CstVisitor {
         ) as YamlScalarOptions,
       );
 
-      this.registerAnchor(scalarNode);
+      const resolvedScalarNode = this.schema.resolve(scalarNode);
+      this.registerAnchor(resolvedScalarNode);
 
-      return this.schema.resolve(scalarNode);
+      return resolvedScalarNode;
     },
   };
 
@@ -504,9 +560,10 @@ class CstVisitor {
         ) as YamlScalarOptions,
       );
 
-      this.registerAnchor(scalarNode);
+      const resolvedScalarNode = this.schema.resolve(scalarNode);
+      this.registerAnchor(resolvedScalarNode);
 
-      return this.schema.resolve(scalarNode);
+      return resolvedScalarNode;
     },
   };
 
@@ -532,9 +589,10 @@ class CstVisitor {
         ) as YamlScalarOptions,
       );
 
-      this.registerAnchor(scalarNode);
+      const resolvedScalarNode = this.schema.resolve(scalarNode);
+      this.registerAnchor(resolvedScalarNode);
 
-      return this.schema.resolve(scalarNode);
+      return resolvedScalarNode;
     },
   };
 
@@ -546,9 +604,28 @@ class CstVisitor {
 
   public readonly alias = {
     enter: (node: TreeCursorSyntaxNode) => {
-      const alias = new YamlAlias({ content: node.text });
+      const alias = new YamlAlias(
+        assignSourceMap({ content: node.text }, node) as YamlAliasOptions,
+      );
 
-      return this.referenceManager.resolveAlias(alias);
+      try {
+        const resolvedNode = this.referenceManager.resolveAlias(alias);
+        // resolved node is already a finished YAML AST node; it must not be traversed again
+        this.aliasExpansions.add(resolvedNode);
+        return resolvedNode;
+      } catch (error: unknown) {
+        if (error instanceof YamlReferenceError) {
+          // exceeding the expansion limit is reported once, at the first alias over the limit
+          if (error.reason !== 'limit' || !this.isAliasExpansionLimitReported) {
+            this.addAnnotation(error.message, alias);
+          }
+          if (error.reason === 'limit') {
+            this.isAliasExpansionLimitReported = true;
+          }
+          return YamlReferenceManager.aliasToScalar(alias);
+        }
+        throw error;
+      }
     },
   };
 
@@ -602,6 +679,33 @@ class CstVisitor {
     }
 
     return errorNode;
+  }
+
+  private addAnnotation(message: string, node: YamlNode | YamlAlias): void {
+    // only the first document of the stream ends up in the parse result
+    if (this.processedDocumentCount > 1) return;
+
+    const annotation = new AnnotationElement(message);
+    annotation.classes.push('error');
+    if (this.sourceMap) {
+      assignSourceMap(annotation, node);
+    }
+    this.annotations.push(annotation);
+  }
+
+  private openAnchor(anchor: YamlAnchor | undefined) {
+    this.openCollectionAnchors.push(
+      anchor === undefined ? undefined : this.referenceManager.openAnchor(anchor.name),
+    );
+  }
+
+  private closeCollectionAnchor<T extends YamlNode>(node: T) {
+    const entry = this.openCollectionAnchors.pop();
+
+    if (entry !== undefined && node.anchor !== undefined) {
+      // completes only this declaration: a nested anchor with the same name stays the latest one
+      this.referenceManager.addAnchor(node, entry);
+    }
   }
 
   private registerAnchor<T extends YamlNode>(node: T) {

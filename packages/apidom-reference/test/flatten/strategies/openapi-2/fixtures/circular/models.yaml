@@ -1,0 +1,22 @@
+swagger: '2.0'
+info:
+  title: models
+  version: '1'
+paths: {}
+definitions:
+  Node:
+    type: object
+    properties:
+      value:
+        type: string
+      children:
+        type: array
+        items:
+          $ref: '#/definitions/Node'
+  Pet:
+    type: object
+    properties:
+      name:
+        type: string
+      owner:
+        $ref: './people.yaml#/definitions/Person'

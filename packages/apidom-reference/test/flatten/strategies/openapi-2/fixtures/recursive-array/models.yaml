@@ -1,0 +1,8 @@
+swagger: '2.0'
+info: {title: models, version: '1'}
+paths: {}
+definitions:
+  Nodes:
+    type: array
+    items:
+      $ref: '#/definitions/Nodes'

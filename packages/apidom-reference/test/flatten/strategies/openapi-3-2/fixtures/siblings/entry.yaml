@@ -1,0 +1,29 @@
+openapi: 3.2.0
+info:
+  title: siblings
+  version: '1'
+paths:
+  /things:
+    get:
+      responses:
+        '200':
+          description: short
+          content:
+            application/json:
+              schema:
+                $ref: './shared.yaml#/components/schemas/Name'
+                minLength: 2
+        '201':
+          description: long
+          content:
+            application/json:
+              schema:
+                $ref: './shared.yaml#/components/schemas/Name'
+                minLength: 8
+        '202':
+          description: same
+          content:
+            application/json:
+              schema:
+                $ref: './shared.yaml#/components/schemas/Name'
+                minLength: 8

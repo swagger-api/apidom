@@ -1,0 +1,22 @@
+openapi: 3.1.0
+info:
+  title: scope
+  version: '1'
+paths:
+  /things:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: './shared.yaml#/components/schemas/Shared'
+components:
+  schemas:
+    Scoped:
+      $id: sub/base.json
+      type: object
+      properties:
+        shared:
+          $ref: 'shared.yaml#/components/schemas/Shared'

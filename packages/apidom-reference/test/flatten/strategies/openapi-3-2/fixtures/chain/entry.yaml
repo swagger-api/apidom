@@ -1,0 +1,14 @@
+openapi: 3.2.0
+info:
+  title: chain
+  version: '1'
+paths:
+  /a:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: './models.yaml#/components/schemas/Alias'

@@ -1,0 +1,24 @@
+openapi: 3.2.0
+info: {title: proto property, version: '1'}
+paths:
+  /a:
+    get:
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: ./ext.yaml#/components/schemas/Pet
+                properties:
+                  __proto__:
+                    type: string
+        '201':
+          description: created
+          content:
+            application/json:
+              schema:
+                $ref: ./ext.yaml#/components/schemas/Pet
+                properties:
+                  __proto__:
+                    type: integer

@@ -1,0 +1,22 @@
+openapi: 3.2.0
+info: {title: scoped siblings, version: '1'}
+components:
+  schemas:
+    A:
+      $id: a/base.json
+      type: object
+      properties:
+        wrapped:
+          $ref: ../ext.yaml#/components/schemas/Wrap
+          properties:
+            name:
+              $ref: name.yaml
+    B:
+      $id: b/base.json
+      type: object
+      properties:
+        wrapped:
+          $ref: ../ext.yaml#/components/schemas/Wrap
+          properties:
+            name:
+              $ref: name.yaml

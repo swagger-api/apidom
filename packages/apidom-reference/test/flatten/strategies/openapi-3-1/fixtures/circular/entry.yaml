@@ -1,0 +1,29 @@
+openapi: 3.1.0
+info:
+  title: circular
+  version: '1'
+paths:
+  /nodes:
+    get:
+      responses:
+        '200':
+          description: self
+          content:
+            application/json:
+              schema:
+                $ref: './models.yaml#/components/schemas/Node'
+  /pets:
+    get:
+      responses:
+        '200':
+          description: cross-file
+          content:
+            application/json:
+              schema:
+                $ref: './models.yaml#/components/schemas/Pet'
+        '201':
+          description: same target again
+          content:
+            application/json:
+              schema:
+                $ref: './models.yaml#/components/schemas/Pet'

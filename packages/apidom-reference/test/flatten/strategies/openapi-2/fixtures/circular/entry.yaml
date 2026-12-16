@@ -1,0 +1,23 @@
+swagger: '2.0'
+info:
+  title: circular
+  version: '1'
+paths:
+  /nodes:
+    get:
+      responses:
+        '200':
+          description: self
+          schema:
+            $ref: './models.yaml#/definitions/Node'
+  /pets:
+    get:
+      responses:
+        '200':
+          description: cross-file
+          schema:
+            $ref: './models.yaml#/definitions/Pet'
+        '201':
+          description: same target again
+          schema:
+            $ref: './models.yaml#/definitions/Pet'

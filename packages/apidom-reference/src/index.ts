@@ -10,6 +10,7 @@ import resolveFn, { resolveApiDOM as resolveApiDOMFn } from './resolve/index.ts'
 import { readFile as readFileFn } from './resolve/util.ts';
 import dereferenceFn, { dereferenceApiDOM as dereferenceApiDOMFn } from './dereference/index.ts';
 import bundleFn from './bundle/index.ts';
+import flattenFn, { flattenApiDOM as flattenApiDOMFn } from './flatten/index.ts';
 
 export { url };
 
@@ -30,11 +31,16 @@ export { AncestorLineage as DereferenceAncestorLineage } from './dereference/uti
 export { default as BundleStrategy } from './bundle/strategies/BundleStrategy.ts';
 export type { BundleStrategyOptions } from './bundle/strategies/BundleStrategy.ts';
 
+export { default as FlattenStrategy } from './flatten/strategies/FlattenStrategy.ts';
+export type { FlattenStrategyOptions } from './flatten/strategies/FlattenStrategy.ts';
+
 export { default as options } from './options/index.ts';
 export { merge as mergeOptions } from './options/util.ts';
 export type {
   ReferenceOptions as ApiDOMReferenceOptions,
   ReferenceBundleOptions as ApiDOMReferenceBundleOptions,
+  ReferenceFlattenOptions as ApiDOMReferenceFlattenOptions,
+  FlattenStrategyOpts as ApiDOMReferenceFlattenStrategyOpts,
   ReferenceDereferenceOptions as ApiDOMReferenceDereferenceOptions,
   ReferenceParseOptions as ApiDOMReferenceParseOptions,
   ReferenceResolveOptions as ApiDOMReferenceResolveOptions,
@@ -51,6 +57,8 @@ export { default as BundleError } from './errors/BundleError.ts';
 export { default as MaximumBundleDepthError } from './errors/MaximumBundleDepthError.ts';
 export { default as UnmatchedBundleStrategyError } from './errors/UnmatchedBundleStrategyError.ts';
 export { default as DereferenceError } from './errors/DereferenceError.ts';
+export { default as FlattenError } from './errors/FlattenError.ts';
+export { default as UnmatchedFlattenStrategyError } from './errors/UnmatchedFlattenStrategyError.ts';
 export { default as EvaluationElementIdError } from './errors/EvaluationElementIdError.ts';
 export { default as EvaluationJsonSchema$anchorError } from './errors/EvaluationJsonSchema$anchorError.ts';
 export { default as EvaluationJsonSchemaUriError } from './errors/EvaluationJsonSchemaUriError.ts';
@@ -130,4 +138,23 @@ export const dereferenceApiDOM = async <T extends Element>(
 export const bundle = async (uri: string, options = {}): Promise<ParseResultElement> => {
   const mergedOptions = mergeOptions(defaultOptions, options);
   return bundleFn(uri, mergedOptions);
+};
+
+/**
+ * Inlines the external references of an API description, then moves its inline schemas to named
+ * definitions (like swagger-parser's `flatten` option).
+ * @public
+ */
+export const flatten = async (uri: string, options = {}): Promise<ParseResultElement> => {
+  const mergedOptions = mergeOptions(defaultOptions, options);
+  return flattenFn(uri, mergedOptions);
+};
+
+/**
+ * Like `flatten`, for ApiDOM already parsed. The given element is not changed.
+ * @public
+ */
+export const flattenApiDOM = async <T extends Element>(element: T, options = {}): Promise<T> => {
+  const mergedOptions = mergeOptions(defaultOptions, options);
+  return flattenApiDOMFn(element, mergedOptions);
 };

@@ -1,0 +1,15 @@
+swagger: '2.0'
+info:
+  title: people
+  version: '1'
+paths: {}
+definitions:
+  Person:
+    type: object
+    properties:
+      name:
+        type: string
+      pets:
+        type: array
+        items:
+          $ref: './models.yaml#/definitions/Pet'

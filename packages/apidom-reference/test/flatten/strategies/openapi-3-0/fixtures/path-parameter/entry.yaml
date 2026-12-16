@@ -1,0 +1,13 @@
+openapi: 3.0.3
+info: {title: path parameter, version: '1'}
+paths:
+  /nodes:
+    parameters:
+      - name: filter
+        in: query
+        schema:
+          $ref: ./models.yaml#/components/schemas/Nodes
+    get:
+      responses:
+        '200':
+          description: ok

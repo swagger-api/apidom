@@ -7,7 +7,7 @@ on:
   push:
     branches: [ main, 1.x ]
   pull_request:
-    branches: [ main, 1.x ]
+    branches: [ main, 1.x, 1.17.0 ]
 
 env:
   CPU_CORES: 2

@@ -74,25 +74,6 @@ export const MOVED_KEYWORDS = [
 ] as const;
 
 /**
- * Keywords that are annotations or OpenAPI 3.0 extensions of the Schema Object.
- * They stay on a schema when its validation keywords are moved elsewhere.
- */
-export const ANNOTATION_KEYWORDS = [
-  'title',
-  'description',
-  'default',
-  'example',
-  'examples',
-  'deprecated',
-  'readOnly',
-  'writeOnly',
-  'nullable',
-  'discriminator',
-  'xml',
-  'externalDocs',
-] as const;
-
-/**
  * Validation keywords that only apply to instances of one JSON type.
  */
 export const TYPE_SPECIFIC_KEYWORDS: Record<string, readonly string[]> = {
@@ -129,12 +110,10 @@ export const TYPE_SPECIFIC_KEYWORDS: Record<string, readonly string[]> = {
 };
 
 /**
- * Keywords that, on their own, mark a schema as needing conversion.
+ * Keywords handled by the value and structure rules that, on their own, mark a schema as needing
+ * conversion (besides the removed, identifier and moved keywords).
  */
-export const TRIGGER_KEYWORDS: ReadonlySet<string> = new Set<string>([
-  ...DROPPED_KEYWORDS,
-  ...IDENTIFIER_KEYWORDS,
-  ...MOVED_KEYWORDS,
+export const RULE_KEYWORDS = [
   'if',
   'then',
   'else',
@@ -143,56 +122,6 @@ export const TRIGGER_KEYWORDS: ReadonlySet<string> = new Set<string>([
   'dependencies',
   'const',
   'examples',
-]);
+] as const;
 
 export const isExtensionKeyword = (keyword: string): boolean => keyword.startsWith('x-');
-
-/**
- * The fields of an OpenAPI 3.0 Schema Object (and `$ref`); any other field that is not an
- * extension makes the Schema Object invalid.
- */
-export const OPENAPI_3_0_SCHEMA_FIELDS: ReadonlySet<string> = new Set<string>([
-  '$ref',
-  'title',
-  'multipleOf',
-  'maximum',
-  'exclusiveMaximum',
-  'minimum',
-  'exclusiveMinimum',
-  'maxLength',
-  'minLength',
-  'pattern',
-  'maxItems',
-  'minItems',
-  'uniqueItems',
-  'maxProperties',
-  'minProperties',
-  'required',
-  'enum',
-  'type',
-  'not',
-  'allOf',
-  'oneOf',
-  'anyOf',
-  'items',
-  'properties',
-  'additionalProperties',
-  'description',
-  'format',
-  'default',
-  'nullable',
-  'discriminator',
-  'readOnly',
-  'writeOnly',
-  'example',
-  'externalDocs',
-  'deprecated',
-  'xml',
-]);
-
-/**
- * Whether a keyword is neither an OpenAPI 3.0 Schema Object field nor an extension, such as an
- * annotation of a custom JSON Schema vocabulary.
- */
-export const isUnknownKeyword = (keyword: string): boolean =>
-  !OPENAPI_3_0_SCHEMA_FIELDS.has(keyword) && !isExtensionKeyword(keyword);

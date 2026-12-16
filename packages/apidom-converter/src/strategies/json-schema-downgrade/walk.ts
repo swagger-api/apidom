@@ -28,7 +28,7 @@ export const isSchemaLike = (element: unknown): element is Element =>
 const STASH_META = 'conversion-stash';
 
 /**
- * The extension a keyword without an OpenAPI 3.0 form is moved to.
+ * The extension a keyword without a form in the target is moved to.
  */
 export const stashKey = (keyword: string): string => `x-conversion-${keyword}`;
 

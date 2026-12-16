@@ -1,0 +1,13 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Shared", "version": "1.0.0" },
+  "components": {
+    "schemas": {
+      "Owner": { "type": "object", "properties": { "pet": { "$ref": "#pet" } } },
+      "Pet": { "$anchor": "pet", "type": "object", "properties": { "name": { "type": "string" } } }
+    },
+    "links": {
+      "CreatePet": { "operationId": "createPet", "requestBody": { "$anchor": "pet", "name": "Rex" } }
+    }
+  }
+}

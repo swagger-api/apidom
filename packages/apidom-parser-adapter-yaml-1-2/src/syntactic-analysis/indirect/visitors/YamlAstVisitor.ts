@@ -128,7 +128,7 @@ class YamlAstVisitor {
   public mapping(node: YamlMapping): ObjectElement {
     const element = new ObjectElement();
     // @ts-ignore
-    element._content = node.children;
+    element._content = [...node.children];
     this.maybeAddSourceMap(node, element);
     return element;
   }
@@ -157,7 +157,7 @@ class YamlAstVisitor {
   public sequence(node: YamlSequence): ArrayElement {
     const element = new ArrayElement();
     // @ts-ignore
-    element._content = node.children;
+    element._content = [...node.children];
     this.maybeAddSourceMap(node, element);
     return element;
   }

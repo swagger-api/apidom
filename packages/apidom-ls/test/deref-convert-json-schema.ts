@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TextDocument } from 'vscode-languageserver-textdocument';
+import { DiagnosticSeverity } from 'vscode-languageserver-types';
 import { assert } from 'chai';
 import { ConvertError } from '@swagger-api/apidom-converter';
 import { toValue } from '@swagger-api/apidom-core';
@@ -11,6 +12,7 @@ import {
   type DerefContext,
   Format,
   type LanguageServiceContext,
+  type ValidationContext,
 } from '../src/apidom-language-types.ts';
 import { metadata } from './metadata.ts';
 import { logLevel, logPerformance } from './test-utils.ts';
@@ -244,6 +246,99 @@ describe('apidom-ls-deref-convert-json-schema', function () {
       };
 
       assert.deepEqual(components.schemas.Pet, converted);
+    });
+  });
+
+  describe('given convertJSONSchema and an OpenAPI 2.0 definition', function () {
+    it('converts JSON schema keywords and dereference internal', async function () {
+      const { swagger, definitions } = await deref({
+        swagger: '2.0',
+        info,
+        paths: {},
+        definitions: {
+          Pet: { type: ['string', 'null'], const: 'cat' },
+          PetRef: { $ref: '#/definitions/Pet' },
+        },
+      });
+
+      const converted = { type: 'string', enum: ['cat'], 'x-nullable': true };
+
+      assert.strictEqual(swagger, '2.0');
+      assert.deepEqual(definitions.Pet, converted);
+      assert.deepEqual(definitions.PetRef, converted);
+    });
+
+    it('inlines and converts a referenced JSON Schema 2020-12 file', async function () {
+      const { definitions } = await deref({
+        swagger: '2.0',
+        info,
+        paths: {},
+        definitions: {
+          Pet: { $ref: './json-schema-2020-12/root.json#/$defs/Pet' },
+        },
+      });
+
+      assert.deepEqual(definitions.Pet, {
+        type: 'object',
+        required: ['name'],
+        properties: {
+          name: { type: 'string', example: 'Rex' },
+          kind: { enum: ['dog'] },
+          tag: { type: 'string', 'x-nullable': true },
+        },
+      });
+    });
+
+    it('produces a definition without validation errors', async function () {
+      const definition = {
+        swagger: '2.0',
+        info,
+        paths: {
+          '/pets': {
+            get: {
+              responses: {
+                200: {
+                  description: 'pets',
+                  schema: { type: 'array', items: { $ref: '#/definitions/Pet' } },
+                },
+              },
+            },
+          },
+        },
+        definitions: {
+          Pet: { $ref: './json-schema-2020-12/root.json#/$defs/Pet' },
+          Choice: {
+            anyOf: [{ type: 'string' }, { type: 'integer' }],
+            prefixItems: [{ type: 'string' }],
+            type: ['array', 'null'],
+          },
+          Never: false,
+        },
+      };
+      const validationContext: ValidationContext = {
+        comments: DiagnosticSeverity.Error,
+        maxNumberOfProblems: 100,
+        relatedInformation: false,
+      };
+      const errors = async (value: object, uri: string) => {
+        const doc = TextDocument.create(uri, 'json', 0, JSON.stringify(value));
+        const diagnostics = await languageService.doValidation(doc, validationContext);
+        return diagnostics.filter((diagnostic) => diagnostic.severity === DiagnosticSeverity.Error);
+      };
+
+      assert.isNotEmpty(await errors(definition, 'foo://bar/original.json'));
+      assert.deepEqual(await errors(await deref(definition), 'foo://bar/converted.json'), []);
+    });
+  });
+
+  describe('given convertJSONSchema is not set and an OpenAPI 2.0 definition', function () {
+    it('only dereferences', async function () {
+      const { definitions } = await deref(
+        { swagger: '2.0', info, paths: {}, definitions: { Pet: { const: 'cat' } } },
+        { convertJSONSchema: false },
+      );
+
+      assert.deepEqual(definitions.Pet, { const: 'cat' });
     });
   });
 });

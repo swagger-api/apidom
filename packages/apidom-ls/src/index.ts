@@ -31,6 +31,7 @@ export type {
   CompletionContext,
   LinksContext,
   DerefContext,
+  FlattenContext,
   ValidationProvider,
   CompletionProvider,
   LinksProvider,

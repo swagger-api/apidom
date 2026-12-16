@@ -9,7 +9,9 @@ class Integer extends Tag {
   }
 
   public resolve(node: any): any {
-    const content = parseInt(node.content, 10);
+    const number = Number(node.content);
+    // integers outside the safe integer range are kept as bigint to avoid precision loss
+    const content = Number.isSafeInteger(number) ? number : BigInt(node.content);
     const nodeClone = node.clone();
 
     nodeClone.content = content;

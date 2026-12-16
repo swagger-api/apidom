@@ -22,6 +22,20 @@ import {
   isNullElement,
 } from '../../../predicates/index.ts';
 
+/**
+ * Content of a NumberElement can be another Element, e.g. `NumberElement.refract(element)`.
+ * Nested NumberElements are unwrapped, so `bigint` is preserved at the primitive leaf.
+ */
+const serializeExactNumber = (element: NumberElement): number | bigint => {
+  let content = element.content as unknown;
+
+  while (isNumberElement(content)) {
+    content = content.content;
+  }
+
+  return isElement(content) ? content.toValue() : (content as number | bigint);
+};
+
 /* eslint-disable class-methods-use-this */
 
 class Visitor {
@@ -69,12 +83,18 @@ class Visitor {
 
   protected references: WeakMap<Element, any> = new WeakMap();
 
+  protected readonly exact: boolean;
+
+  constructor({ exact = false }: { exact?: boolean } = {}) {
+    this.exact = exact;
+  }
+
   public BooleanElement(element: BooleanElement): boolean {
     return element.toValue();
   }
 
-  public NumberElement(element: NumberElement): number {
-    return element.toValue();
+  public NumberElement(element: NumberElement): number | bigint {
+    return this.exact ? serializeExactNumber(element) : element.toValue();
   }
 
   public StringElement(element: StringElement): string {
@@ -105,11 +125,12 @@ class Visitor {
 
 type ShortCutElementTypes = StringElement | NumberElement | BooleanElement | NullElement;
 
-/**
- * @public
- */
-const serializer = <T extends Element | unknown>(element: T): any => {
+const serialize = <T extends Element | unknown>(element: T, exact: boolean): any => {
   if (!isElement(element)) return element;
+
+  if (exact && isNumberElement(element)) {
+    return serializeExactNumber(element);
+  }
 
   // shortcut optimization for certain element types
   if (
@@ -121,7 +142,19 @@ const serializer = <T extends Element | unknown>(element: T): any => {
     return (element as ShortCutElementTypes).toValue();
   }
 
-  return visit(element as Exclude<T, unknown>, new Visitor());
+  return visit(element as Exclude<T, unknown>, new Visitor({ exact }));
 };
+
+/**
+ * @public
+ */
+const serializer = <T extends Element | unknown>(element: T): any => serialize(element, false);
+
+/**
+ * Like the default serializer, but keeps integers outside the safe integer range as `bigint`.
+ * Used internally by serializers that must not lose precision.
+ */
+export const serializeExact = <T extends Element | unknown>(element: T): any =>
+  serialize(element, true);
 
 export default serializer;

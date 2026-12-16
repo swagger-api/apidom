@@ -8,7 +8,7 @@ import {
 } from 'minim';
 
 import { visit } from '../../traversal/visitor.ts';
-import serializeValue from './value/index.ts';
+import serializeValue, { serializeExact } from './value/index.ts';
 
 interface YamlVisitorOptions {
   readonly directive?: boolean;
@@ -28,7 +28,7 @@ class YamlVisitor {
   }
 
   public NumberElement(element: NumberElement): void {
-    this.result += serializeValue(element);
+    this.result += serializeExact(element);
   }
 
   public BooleanElement(element: BooleanElement): void {

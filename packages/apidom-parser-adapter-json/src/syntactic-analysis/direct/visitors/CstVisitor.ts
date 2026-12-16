@@ -2,6 +2,7 @@ import {
   BooleanElement,
   NullElement,
   NumberElement,
+  parseNumberLiteral,
   ParseResultElement,
   Element,
   MemberElement,
@@ -114,7 +115,7 @@ class CstVisitor {
   }
 
   public number(node: TreeCursorSyntaxNode): NumberElement {
-    const element = new NumberElement(Number(node.text));
+    const element = new NumberElement(parseNumberLiteral(node.text));
     this.maybeAddSourceMap(node, element);
     return element;
   }

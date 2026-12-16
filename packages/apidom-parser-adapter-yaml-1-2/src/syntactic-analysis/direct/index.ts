@@ -10,6 +10,7 @@ import {
   Element,
   isPrimitiveElement,
   createNamespace,
+  parseNumberLiteral,
   type Namespace,
 } from '@swagger-api/apidom-core';
 import {
@@ -42,9 +43,9 @@ const INT_RE = /^-?(0|[1-9][0-9]*)$/;
 const FLOAT_RE = /^-?(0|[1-9][0-9]*)(\.[0-9]*)?([eE][-+]?[0-9]+)?$/;
 const BOOL_RE = /^(true|false)$/;
 
-function resolveScalarContent(s: string): null | boolean | number | string {
+function resolveScalarContent(s: string): null | boolean | number | bigint | string {
   if (NULL_RE.test(s)) return null;
-  if (INT_RE.test(s)) return parseInt(s, 10);
+  if (INT_RE.test(s)) return parseNumberLiteral(s);
   if (FLOAT_RE.test(s)) return parseFloat(s);
   if (BOOL_RE.test(s)) return s === 'true';
   return s;

@@ -3,7 +3,7 @@ import type { Ajv } from 'ajv';
 import { Diagnostic, DiagnosticSeverity, Position, Range } from 'vscode-languageserver-types';
 import jsonSourceMap from 'json-source-map';
 import { TextDocument } from 'vscode-languageserver-textdocument';
-import { toValue, Element } from '@swagger-api/apidom-core';
+import { toJSON, Element } from '@swagger-api/apidom-core';
 
 import { positionRangeForPath } from '../utils/ast.ts';
 import {
@@ -97,7 +97,7 @@ export abstract class JsonSchemaValidationProvider implements ValidationProvider
       // get the serialized apidom JSON if doc is yaml
       let jsonText = text;
       if (isYaml) {
-        jsonText = JSON.stringify(toValue(api));
+        jsonText = toJSON(api);
       }
       this.validate(jsonText, text, isYaml, diagnostics, validationContext);
       const result: ValidationProviderResult = {

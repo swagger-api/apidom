@@ -1,25 +1,25 @@
 [isomorphic-production]
 last 3 chrome versions
-last 3 edge version
+last 3 edge versions
 last 3 firefox versions
 last 3 safari versions
-opera >= 90
-node 12.20.0
+last 3 opera versions
+node 22
 
 [isomorphic-development]
-last 1 Chrome versions
-last 1 FireFox versions
-last 1 Safari versions
-node 20
+last 1 chrome versions
+last 1 firefox versions
+last 1 safari versions
+node 26
 
 [browser-production]
 last 3 chrome versions
-last 3 edge version
+last 3 edge versions
 last 3 firefox versions
 last 3 safari versions
-opera >= 90
+last 3 opera versions
 
 [browser-development]
-last 1 Chrome versions
-last 1 FireFox versions
-last 1 Safari versions
+last 1 chrome versions
+last 1 firefox versions
+last 1 safari versions

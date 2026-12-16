@@ -1,4 +1,4 @@
-import { Namespace as MinimNamespace, NamespacePlugin } from 'minim';
+import { Namespace as MinimNamespace, NamespacePlugin, NumberElement } from 'minim';
 import { isPlainObject } from 'ramda-adjunct';
 
 import AnnotationElement from './elements/Annotation.ts';
@@ -15,6 +15,8 @@ export class Namespace extends MinimNamespace {
     this.register('annotation', AnnotationElement);
     this.register('comment', CommentElement);
     this.register('parseResult', ParseResultElement);
+
+    this.detect((value: unknown) => typeof value === 'bigint', NumberElement, true);
   }
 }
 

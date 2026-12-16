@@ -1,6 +1,7 @@
 import { Element } from 'minim';
 
-import serializeValue from './value/index.ts';
+import { serializeExact } from './value/index.ts';
+import { stringify } from '../bigint-json.ts';
 
 /**
  * @public
@@ -9,6 +10,6 @@ const serializer = (
   element: Element,
   replacer?: (this: any, key: string, value: any) => any,
   space?: string | number,
-): string => JSON.stringify(serializeValue(element), replacer, space);
+): string => stringify(serializeExact(element), replacer, space);
 
 export default serializer;

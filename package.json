@@ -9,8 +9,8 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": "=26.13",
-    "npm": ">=11.20.0"
+    "node": "=26.15",
+    "npm": ">=11.21.3"
   },
   "comments": {
     "scripts": {

@@ -309,10 +309,32 @@ class CstVisitor {
     enter: (node: TreeCursorSyntaxNode) => {
       const tag = CstVisitor.kindNodeToYamlTag(node);
       const anchor = CstVisitor.kindNodeToYamlAnchor(node);
+      const children = node.children.map((child) => {
+        if (child.type !== 'flow_node') return child;
+
+        const value = this.schema.resolve(
+          new YamlScalar({
+            content: 'null',
+            tag: new YamlTag({ explicitName: '?', kind: YamlNodeKind.Scalar }),
+            styleGroup: YamlStyleGroup.Flow,
+            style: YamlStyle.Plain,
+          }),
+        );
+        return new YamlKeyValuePair(
+          assignSourceMap(
+            {
+              children: [child, value],
+              styleGroup: YamlStyleGroup.Flow,
+              isMissing: child.isMissing,
+            },
+            child,
+          ) as YamlKeyValuePairOptions,
+        );
+      });
       const mappingNode = new YamlMapping(
         assignSourceMap(
           {
-            children: node.children,
+            children,
             anchor,
             tag,
             styleGroup: YamlStyleGroup.Flow,

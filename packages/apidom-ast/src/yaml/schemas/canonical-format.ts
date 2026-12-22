@@ -164,7 +164,10 @@ export const formatBlockLiteral = (content: string): string => {
   const chompingIndicator = getChompingIndicator(content);
   const normalized = normalizeLineBreaks(content);
   const lines = tail(normalized.split('\n')); // first line only contains indicators
-  const transducer = compose(map(trimCharsStart(indentation)), map(concatRight('\n')));
+  const transducer = compose(
+    map((line: string) => line.slice(indentation.length)),
+    map(concatRight('\n')),
+  );
   // @ts-ignore
   const deindented: string = transduce(transducer, concat, '', lines);
 

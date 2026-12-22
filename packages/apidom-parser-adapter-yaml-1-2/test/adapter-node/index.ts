@@ -76,6 +76,18 @@ describe('adapter-node', function () {
     expect(sexprs(parseResult)).toMatchSnapshot();
   });
 
+  it('should preserve extra indentation in a literal block scalar', async function () {
+    const { result } = await adapter.parse('block: |\n  text\n   more\n');
+
+    assert.deepEqual(toValue(result), { block: 'text\n more\n' });
+  });
+
+  it('should retain a key-only flow mapping entry with a null value', async function () {
+    const { result } = await adapter.parse('{key, other: value}\n');
+
+    assert.deepEqual(toValue(result), { key: null, other: 'value' });
+  });
+
   context('given zero byte empty file', function () {
     specify('should return empty parse result', async function () {
       const parseResult = await adapter.parse('', { sourceMap: true });

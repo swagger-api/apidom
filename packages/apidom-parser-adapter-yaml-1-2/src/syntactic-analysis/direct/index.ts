@@ -175,6 +175,8 @@ const walkFunctions = {
       }
       if (nodeType === 'block_mapping_pair' || nodeType === 'flow_pair') {
         element.push(walkFunctions.walkPair(child, ctx));
+      } else if (nodeType === 'flow_node') {
+        element.push(walkFunctions.walkPair(child, ctx, true));
       } else if (nodeType === 'ERROR') {
         walkFunctions.walkError(child, ctx);
       }
@@ -205,7 +207,7 @@ const walkFunctions = {
 
     return element;
   },
-  walkPair: (cursor: Cursor, ctx: DirectContext): MemberElement => {
+  walkPair: (cursor: Cursor, ctx: DirectContext, bareFlowKey = false): MemberElement => {
     const pairStartRow = cursor.startPosition.row;
     const pairStartCol = cursor.startPosition.column;
     const pairStartIdx = cursor.startIndex;
@@ -216,19 +218,23 @@ const walkFunctions = {
     let keyElement: Element | null = null;
     let valueElement: Element | null = null;
 
-    forEachNamedChild(cursor, ctx, (child, fieldName) => {
-      const { nodeType } = child;
-      if (nodeType === 'tag' || nodeType === 'anchor' || nodeType === 'alias') {
-        throw new FallbackNeeded();
-      }
-      if (nodeType === 'ERROR') {
-        walkFunctions.walkError(child, ctx);
-      } else if (fieldName === 'key') {
-        keyElement = walkFunctions.walkNode(child, ctx);
-      } else if (fieldName === 'value') {
-        valueElement = walkFunctions.walkNode(child, ctx);
-      }
-    });
+    if (bareFlowKey) {
+      keyElement = walkFunctions.walkNode(cursor, ctx);
+    } else {
+      forEachNamedChild(cursor, ctx, (child, fieldName) => {
+        const { nodeType } = child;
+        if (nodeType === 'tag' || nodeType === 'anchor' || nodeType === 'alias') {
+          throw new FallbackNeeded();
+        }
+        if (nodeType === 'ERROR') {
+          walkFunctions.walkError(child, ctx);
+        } else if (fieldName === 'key') {
+          keyElement = walkFunctions.walkNode(child, ctx);
+        } else if (fieldName === 'value') {
+          valueElement = walkFunctions.walkNode(child, ctx);
+        }
+      });
+    }
 
     if (keyElement === null) {
       keyElement = ctx.namespace.toElement('');
@@ -245,7 +251,7 @@ const walkFunctions = {
     }
 
     if (valueElement === null) {
-      valueElement = ctx.namespace.toElement('');
+      valueElement = ctx.namespace.toElement(bareFlowKey ? null : '');
       valueElement.classes.push('yaml-e-node');
       valueElement.classes.push('yaml-e-scalar');
       if (ctx.sourceMap) {

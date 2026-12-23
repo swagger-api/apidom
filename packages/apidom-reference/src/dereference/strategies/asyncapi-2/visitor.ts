@@ -455,7 +455,11 @@ class AsyncAPI2DereferenceVisitor {
 
       const circularURI = this.options.resolve.internal
         ? undefined
-        : toCircularReferenceURI(this.reference, reference, $refBaseURI);
+        : toCircularReferenceURI(
+            this.reference,
+            reference,
+            url.resolve(this.reference.uri, toValue(referencingElement.$ref)),
+          );
 
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {
@@ -711,7 +715,11 @@ class AsyncAPI2DereferenceVisitor {
 
       const circularURI = this.options.resolve.internal
         ? undefined
-        : toCircularReferenceURI(this.reference, reference, $refBaseURI);
+        : toCircularReferenceURI(
+            this.reference,
+            reference,
+            url.resolve(this.reference.uri, toValue(referencingElement.$ref)),
+          );
 
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {

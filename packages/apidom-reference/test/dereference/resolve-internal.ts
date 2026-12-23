@@ -9,7 +9,7 @@ export type Documents = Record<string, unknown>;
 
 export interface DereferenceDocumentsOptions {
   readonly mediaType: string;
-  readonly circular?: 'ignore' | 'replace';
+  readonly circular?: 'ignore' | 'replace' | 'error';
   readonly internal?: boolean;
 }
 
@@ -220,6 +220,24 @@ export const specifyResolveInternal = ({
         );
 
         assert.deepEqual(actual, { A: object({ back: ref('A') }) });
+      });
+
+      specify('should point a cycle through nested directories at its document', async function () {
+        const documents = (root: Record<string, unknown>) => ({
+          'root.json': document(root),
+          'nested/b.json': document({ B: object({ d: ref('D', './c/d.json') }) }),
+          'nested/c/d.json': document({ D: object({ b: ref('B', '../b.json') }) }),
+        });
+
+        // the cycle is closed by `./c/d.json` first, then by `../b.json`
+        const down = await run(documents({ Down: ref('D', './nested/c/d.json') }), circular);
+        const up = await run(documents({ Up: ref('B', './nested/b.json') }), circular);
+
+        assert.deepEqual(
+          down.Down,
+          object({ b: object({ d: ref('D', `${baseURI}nested/c/d.json`) }) }),
+        );
+        assert.deepEqual(up.Up, object({ d: object({ b: ref('B', `${baseURI}nested/b.json`) }) }));
       });
     });
   });
@@ -484,6 +502,39 @@ export const specifyResolveInternalIdentifiers = ({
       },
       WithAnchor: { properties: { tag: { $anchor: 'tag', type: 'string' } } },
       Local: { $ref: '#tag' },
+    });
+  });
+
+  specify('should keep a cycle back into the entry document under an $id', async function () {
+    const $id = 'https://example.test/alias';
+    const actual = await run({
+      'root.json': document({ Imported: { $id, ...ref('Node', './ext.json') } }),
+      'ext.json': document({
+        Node: { type: 'object', properties: { back: ref('Imported', './root.json') } },
+      }),
+    });
+
+    assert.deepEqual(actual.Imported, {
+      $id,
+      type: 'object',
+      properties: { back: ref('Imported', `${baseURI}root.json`) },
+    });
+  });
+
+  specify('should keep a cycle back into the entry document below an $id', async function () {
+    const $id = 'https://example.test/alias';
+    const actual = await run({
+      'root.json': document({
+        Imported: { $id, properties: { node: ref('Node', './ext.json') } },
+      }),
+      'ext.json': document({
+        Node: { type: 'object', properties: { back: ref('Imported', './root.json') } },
+      }),
+    });
+
+    assert.deepEqual(actual.Imported.properties.node, {
+      type: 'object',
+      properties: { back: ref('Imported', `${baseURI}root.json`) },
     });
   });
 };

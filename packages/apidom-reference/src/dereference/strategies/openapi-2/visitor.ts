@@ -729,7 +729,11 @@ class OpenAPI2DereferenceVisitor {
         this.options.resolve.internal ||
         this.options.dereference.strategyOpts['openapi-2']?.internalScope === 'entry'
           ? undefined
-          : toCircularReferenceURI(this.reference, reference, $refBaseURI);
+          : toCircularReferenceURI(
+              this.reference,
+              reference,
+              url.resolve(this.reference.uri, toValue(referencingElement.$ref)),
+            );
 
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {
@@ -1014,7 +1018,11 @@ class OpenAPI2DereferenceVisitor {
         this.options.resolve.internal ||
         this.options.dereference.strategyOpts['openapi-2']?.internalScope === 'entry'
           ? undefined
-          : toCircularReferenceURI(this.reference, reference, $refBaseURI);
+          : toCircularReferenceURI(
+              this.reference,
+              reference,
+              url.resolve(this.reference.uri, toValue(referencingElement.$ref)),
+            );
 
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {
@@ -1325,7 +1333,11 @@ class OpenAPI2DereferenceVisitor {
         this.options.resolve.internal ||
         this.options.dereference.strategyOpts['openapi-2']?.internalScope === 'entry'
           ? undefined
-          : toCircularReferenceURI(this.reference, reference, $refBaseURI);
+          : toCircularReferenceURI(
+              this.reference,
+              reference,
+              url.resolve(this.reference.uri, toValue(referencingElement.$ref)),
+            );
 
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {

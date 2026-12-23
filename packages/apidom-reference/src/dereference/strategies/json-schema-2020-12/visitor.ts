@@ -42,6 +42,7 @@ import {
   AncestorLineage,
   isEntryDocument,
   toCircularReferenceURI,
+  hasSchemaBaseURI,
   markFinalReference,
   isFinalReference,
 } from '../../util.ts';
@@ -573,7 +574,8 @@ class JSONSchema2020_12DereferenceVisitor {
             this.reference,
             reference,
             $refBaseURI,
-            toValue(referencingElement.meta.get('ancestorsSchemaIdentifiers'))?.length > 0,
+            hasSchemaBaseURI(referencingElement) ||
+              ancestorsLineage.findItem(hasSchemaBaseURI) !== undefined,
           );
 
       if (this.options.dereference.circular === 'replace') {

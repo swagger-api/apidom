@@ -195,9 +195,41 @@ class ApiDOMDereferenceVisitor {
 
     // a circular reference reaching outside the entry document is left in place, but rewritten
     if (!this.options.resolve.internal && lineage.has(referencedElement)) {
-      const circularURI = toCircularReferenceURI(this.reference, reference, refBaseURI);
+      const circularURI = toCircularReferenceURI(
+        this.reference,
+        reference,
+        url.resolve(this.reference.uri, refNormalizedURI),
+      );
 
       if (circularURI !== undefined) {
+        reference.refSet!.circular = true;
+
+        if (this.options.dereference.circular === 'error') {
+          const error = new ApiDOMError('Circular reference detected');
+          return this.handleDereferenceError(error, refElement);
+        }
+
+        if (this.options.dereference.circular === 'replace') {
+          const circularRefElement = new RefElement(referencedElement.id, {
+            type: 'element',
+            uri: reference.uri,
+            $ref: circularURI,
+          });
+          markFinalReference(circularRefElement, 'circular');
+          const replacer =
+            this.options.dereference.strategyOpts.apidom?.circularReplacer ??
+            this.options.dereference.circularReplacer;
+          const replacement = replacer(circularRefElement);
+
+          if (isMemberElement(parent)) {
+            parent.value = replacement; // eslint-disable-line no-param-reassign
+          } else if (Array.isArray(parent)) {
+            parent[key] = replacement; // eslint-disable-line no-param-reassign
+          }
+
+          return !parent ? replacement : false;
+        }
+
         // rewritten in place, as the RefElement itself stays in the result
         // @ts-ignore
         refElement.content = circularURI; // eslint-disable-line no-param-reassign

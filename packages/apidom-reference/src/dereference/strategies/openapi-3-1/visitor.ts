@@ -58,6 +58,7 @@ import {
   AncestorLineage,
   isEntryDocument,
   toCircularReferenceURI,
+  hasSchemaBaseURI,
   markFinalReference,
   isFinalReference,
 } from '../../util.ts';
@@ -501,7 +502,11 @@ class OpenAPI3_1DereferenceVisitor {
 
       const circularURI = this.options.resolve.internal
         ? undefined
-        : toCircularReferenceURI(this.reference, reference, $refBaseURI);
+        : toCircularReferenceURI(
+            this.reference,
+            reference,
+            url.resolve(this.reference.uri, toValue(referencingElement.$ref)),
+          );
 
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {
@@ -758,7 +763,11 @@ class OpenAPI3_1DereferenceVisitor {
 
       const circularURI = this.options.resolve.internal
         ? undefined
-        : toCircularReferenceURI(this.reference, reference, $refBaseURI);
+        : toCircularReferenceURI(
+            this.reference,
+            reference,
+            url.resolve(this.reference.uri, toValue(referencingElement.$ref)),
+          );
 
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {
@@ -1411,7 +1420,8 @@ class OpenAPI3_1DereferenceVisitor {
             this.reference,
             reference,
             $refBaseURI,
-            toValue(referencingElement.meta.get('ancestorsSchemaIdentifiers'))?.length > 0,
+            hasSchemaBaseURI(referencingElement) ||
+              ancestorsLineage.findItem(hasSchemaBaseURI) !== undefined,
           );
 
       if (this.options.dereference.circular === 'replace') {

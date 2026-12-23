@@ -1,6 +1,7 @@
 import { assert } from 'chai';
 import { ArrayElement, Namespace, ObjectElement, RefElement } from '@swagger-api/apidom-core';
 
+import DereferenceError from '../../../../../src/errors/DereferenceError.ts';
 import { baseURI, dereferenceDocuments } from '../../../resolve-internal.ts';
 
 const namespace = new Namespace();
@@ -54,6 +55,72 @@ describe('dereference', function () {
 
           assert.deepEqual(actual, { external: [{ next: `${baseURI}ext.json#node` }] });
         });
+
+        const recursive = () => ({
+          'root.json': namespace.toRefract(
+            new ObjectElement({
+              external: new ArrayElement([new RefElement('./ext.json#node')]),
+            }),
+          ),
+          'ext.json': namespace.toRefract(
+            new ObjectElement({
+              node: new ObjectElement({ next: new RefElement('node') }, { id: 'node' }),
+            }),
+          ),
+        });
+
+        specify('should throw on a recursive RefElement when circular is error', async function () {
+          try {
+            await dereferenceDocuments(recursive(), { mediaType, circular: 'error' });
+            assert.fail('should throw DereferenceError');
+          } catch (error: any) {
+            assert.instanceOf(error, DereferenceError);
+            // @ts-ignore
+            assert.strictEqual(error.cause.cause.message, 'Circular reference detected');
+          }
+        });
+
+        specify(
+          'should pass a recursive RefElement to circularReplacer when circular is replace',
+          async function () {
+            const actual = await dereferenceDocuments(recursive(), {
+              mediaType,
+              circular: 'replace',
+            });
+
+            assert.deepEqual(actual, { external: [{ next: { $ref: `${baseURI}ext.json#node` } }] });
+          },
+        );
+
+        specify(
+          'should point a cycle through nested directories at its document',
+          async function () {
+            const actual = await dereferenceDocuments(
+              {
+                'root.json': namespace.toRefract(
+                  new ObjectElement({
+                    external: new ArrayElement([new RefElement('./nested/c/d.json#d')]),
+                  }),
+                ),
+                'nested/b.json': namespace.toRefract(
+                  new ObjectElement({
+                    b: new ObjectElement({ d: new RefElement('./c/d.json#d') }, { id: 'b' }),
+                  }),
+                ),
+                'nested/c/d.json': namespace.toRefract(
+                  new ObjectElement({
+                    d: new ObjectElement({ b: new RefElement('../b.json#b') }, { id: 'd' }),
+                  }),
+                ),
+              },
+              { mediaType },
+            );
+
+            assert.deepEqual(actual, {
+              external: [{ b: { d: `${baseURI}nested/c/d.json#d` } }],
+            });
+          },
+        );
       });
     });
   });

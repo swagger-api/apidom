@@ -46,32 +46,26 @@ export const isEntryDocument = (reference: Reference): boolean =>
   url.stripHash(reference.uri) === url.stripHash(reference.refSet!.rootRef!.uri);
 
 /**
- * Whether references in the schema are resolved against an `$id`, its own or an enclosing one.
- * @public
- */
-export const hasSchemaBaseURI = (element: Element): boolean =>
-  toValue(element.meta.get('ancestorsSchemaIdentifiers'))?.length > 0;
-
-/**
  * With `resolve.internal: false`, a circular reference which starts or ends outside the entry
  * document cannot be inlined, nor kept as written: it would dangle in the result. Returns the
  * URI to write in its place, or `undefined` when the reference needs no rewriting.
  *
- * The URI is absolute, unless the target is in the entry document and neither the reference nor
- * the place it ends up in has a base URI of its own (`$id`), in which case the fragment is enough.
+ * The URI is absolute, unless the target is in the entry document, in which case the fragment is
+ * enough. With `keepAbsolute` it is absolute even then. Schema Objects need that: they are copied
+ * between places, and a fragment would be resolved against the `$id` of the place.
  * @public
  */
 export const toCircularReferenceURI = (
   current: Reference,
   target: Reference,
   targetURI: string,
-  hasBaseURI = false,
+  keepAbsolute = false,
 ): string | undefined => {
   if (isEntryDocument(current) && isEntryDocument(target)) return undefined;
 
   const isEntryTarget = url.stripHash(targetURI) === url.stripHash(current.refSet!.rootRef!.uri);
 
-  return isEntryTarget && !hasBaseURI ? url.getHash(targetURI) : targetURI;
+  return isEntryTarget && !keepAbsolute ? url.getHash(targetURI) : targetURI;
 };
 
 /**

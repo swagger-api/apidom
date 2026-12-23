@@ -101,6 +101,8 @@ export interface SpecifyResolveInternalOptions {
   readonly document: (schemas: Record<string, unknown>) => unknown;
   /** JSON Pointer tokens leading to the named schemas, e.g. `['components', 'schemas']`. */
   readonly location: string[];
+  /** Whether cycles back into the entry document are written as absolute URIs. */
+  readonly absoluteEntryReferences?: boolean;
 }
 
 /**
@@ -110,6 +112,7 @@ export const specifyResolveInternal = ({
   mediaType,
   document,
   location,
+  absoluteEntryReferences = false,
 }: SpecifyResolveInternalOptions) => {
   const ref = (name: string, file = '') => ({ $ref: `${file}#/${location.join('/')}/${name}` });
   const object = (properties: Record<string, unknown>) => ({ type: 'object', properties });
@@ -225,7 +228,9 @@ export const specifyResolveInternal = ({
           circular,
         );
 
-        assert.deepEqual(actual, { A: object({ back: ref('A') }) });
+        const entry = absoluteEntryReferences ? `${baseURI}root.json` : '';
+
+        assert.deepEqual(actual, { A: object({ back: ref('A', entry) }) });
       });
 
       specify('should point a cycle through nested directories at its document', async function () {
@@ -526,6 +531,26 @@ export const specifyResolveInternalIdentifiers = ({
       properties: { back: ref('Imported', `${baseURI}root.json`) },
     });
   });
+
+  specify(
+    'should keep a cycle resolvable when the schema is reused under an $id',
+    async function () {
+      const $id = 'https://example.test/alias/schema';
+      const actual = await run({
+        'root.json': document({
+          Plain: ref('Node', './ext.json'),
+          Aliased: { $id, ...ref('Node', '../ext.json') },
+        }),
+        'ext.json': document({
+          Node: { type: 'object', properties: { back: ref('Plain', './root.json') } },
+        }),
+      });
+      const back = ref('Plain', `${baseURI}root.json`);
+
+      assert.deepEqual(actual.Plain.properties.back, back);
+      assert.deepEqual(actual.Aliased.properties.back, back);
+    },
+  );
 
   specify('should keep a cycle back into the entry document below an $id', async function () {
     const $id = 'https://example.test/alias';

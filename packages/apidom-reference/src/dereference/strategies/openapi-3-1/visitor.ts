@@ -59,7 +59,6 @@ import {
   isEntryDocument,
   toCircularReferenceURI,
   markCircularReplacement,
-  hasSchemaBaseURI,
   markFinalReference,
   isFinalReference,
 } from '../../util.ts';
@@ -1460,8 +1459,7 @@ class OpenAPI3_1DereferenceVisitor {
             this.reference,
             reference,
             $refBaseURI,
-            hasSchemaBaseURI(referencingElement) ||
-              ancestorsLineage.findItem(hasSchemaBaseURI) !== undefined,
+            true, // the schema can be copied under an `$id`, where a fragment would not resolve
           );
 
       if (this.options.dereference.circular === 'replace') {

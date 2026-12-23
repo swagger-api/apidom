@@ -23,6 +23,7 @@ describe('dereference', function () {
             components: { schemas },
           }),
           location: ['components', 'schemas'],
+          absoluteEntryReferences: true,
         };
 
         specifyResolveInternal(options);

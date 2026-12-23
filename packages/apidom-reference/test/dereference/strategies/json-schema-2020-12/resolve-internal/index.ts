@@ -17,6 +17,7 @@ describe('dereference', function () {
             $defs,
           }),
           location: ['$defs'],
+          absoluteEntryReferences: true,
         };
 
         specifyResolveInternal(options);

@@ -1,5 +1,11 @@
 import { assert } from 'chai';
-import { ArrayElement, Namespace, ObjectElement, RefElement } from '@swagger-api/apidom-core';
+import {
+  ArrayElement,
+  Namespace,
+  ObjectElement,
+  RefElement,
+  toValue,
+} from '@swagger-api/apidom-core';
 
 import DereferenceError from '../../../../../src/errors/DereferenceError.ts';
 import { baseURI, dereferenceDocuments } from '../../../resolve-internal.ts';
@@ -79,6 +85,67 @@ describe('dereference', function () {
           });
 
           assert.deepEqual(actual, { external: [{ a: { id: 'node', description: 'x' } }] });
+        });
+
+        [false, true].forEach((internal) => {
+          specify(
+            `should insert members referenced within selected content with internal ${internal}`,
+            async function () {
+              const holder = new ObjectElement();
+              holder.content.push(
+                new RefElement('./ext.json#outer', undefined, { path: 'content' }) as never,
+              );
+              const outer = new ObjectElement({}, { id: 'outer' });
+              outer.content.push(new RefElement('obj') as never);
+              const actual = await dereferenceDocuments(
+                {
+                  'root.json': namespace.toRefract(new ObjectElement({ holder })),
+                  'ext.json': namespace.toRefract(
+                    new ObjectElement({
+                      obj: new ObjectElement({ x: 1 }, { id: 'obj' }),
+                      outer,
+                    }),
+                  ),
+                },
+                { mediaType, internal },
+              );
+
+              assert.deepEqual(actual, { holder: { x: 1 } });
+            },
+          );
+        });
+
+        ['content', 'meta'].forEach((path) => {
+          specify(
+            `should pass the target id to circularReplacer for a cycle through ${path}`,
+            async function () {
+              const ref = () =>
+                new ObjectElement({ b: new RefElement('node', undefined, { path }) });
+              const node = new ObjectElement({ a: ref() }, { id: 'node', description: ref() });
+              const replaced: unknown[] = [];
+
+              await dereferenceDocuments(
+                {
+                  'root.json': namespace.toRefract(
+                    new ObjectElement({
+                      external: new ArrayElement([new RefElement('./ext.json#node')]),
+                    }),
+                  ),
+                  'ext.json': namespace.toRefract(new ObjectElement({ node })),
+                },
+                {
+                  mediaType,
+                  circular: 'replace',
+                  circularReplacer: (refElement) => {
+                    replaced.push([toValue(refElement), toValue(refElement.path)]);
+                    return refElement;
+                  },
+                },
+              );
+
+              assert.deepEqual(replaced, [['node', path]]);
+            },
+          );
         });
 
         specify('should detect a cycle through the content of an element', async function () {

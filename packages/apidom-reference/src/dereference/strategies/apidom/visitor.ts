@@ -195,6 +195,7 @@ class ApiDOMDereferenceVisitor {
      */
     const referencedElementPath: string = toValue(refElement.path);
     let selectedItems: Element[] = [];
+    const targetElement = referencedElement;
     if (referencedElementPath !== 'element' && isElement(referencedElement)) {
       const property = (referencedElement as any)[referencedElementPath];
       // `content` may hold an array, whose items stay the same while the wrapping element doesn't
@@ -229,7 +230,7 @@ class ApiDOMDereferenceVisitor {
         }
 
         if (this.options.dereference.circular === 'replace') {
-          const circularRefElement = new RefElement((referencedElement as Element).id, {
+          const circularRefElement = new RefElement((targetElement as Element).id, {
             type: 'element',
             uri: reference.uri,
             $ref: circularURI,
@@ -272,7 +273,13 @@ class ApiDOMDereferenceVisitor {
         options: this.options,
         ancestors: lineage,
       });
-      referencedElement = await visitAsync(referencedElement, visitor);
+      if (referencedElementPath === 'content') {
+        // traversed through its holder, as the kind of the holder matters for transclusion
+        await visitAsync(targetElement, visitor);
+        referencedElement = refract((targetElement as any).content);
+      } else {
+        referencedElement = await visitAsync(referencedElement, visitor);
+      }
     }
 
     /**

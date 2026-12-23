@@ -1,7 +1,7 @@
 import { assert } from 'chai';
 import { ObjectElement, RefElement, toValue } from '@swagger-api/apidom-core';
 
-import { dereference } from '../../src/index.ts';
+import { dereference, dereferenceApiDOM } from '../../src/index.ts';
 
 export const baseURI = 'https://example.test/';
 
@@ -13,31 +13,59 @@ export interface DereferenceDocumentsOptions {
   readonly internal?: boolean;
 }
 
-/**
- * Dereferences the in-memory `root.json`, with `resolve.internal: false` unless said otherwise.
- */
-export const dereferenceDocuments = async (
+const toOptions = (
   documents: Documents,
   { mediaType, circular = 'ignore', internal = false }: DereferenceDocumentsOptions,
-): Promise<any> => {
+): any => {
   const memoryResolver: any = {
     name: 'memory',
     canRead: (file: { uri: string }) => file.uri.startsWith(baseURI),
     read: async (file: { uri: string }) =>
       Buffer.from(JSON.stringify(documents[file.uri.slice(baseURI.length)])),
   };
-  const dereferenced = await dereference(`${baseURI}root.json`, {
+
+  return {
     parse: { mediaType },
-    resolve: { internal, resolvers: [memoryResolver] },
+    resolve: { internal, resolvers: [memoryResolver], baseURI: `${baseURI}root.json` },
     dereference: {
       circular,
       circularReplacer: (refElement: RefElement) =>
         new ObjectElement({ $ref: toValue(refElement.meta.get('$ref')) }),
     },
-  });
+  };
+};
 
-  // fails on circular structures
-  return JSON.parse(JSON.stringify(toValue(dereferenced.result)));
+// fails on circular structures
+const toJSON = (element: any) => JSON.parse(JSON.stringify(toValue(element)));
+
+/**
+ * Dereferences the in-memory `root.json`, with `resolve.internal: false` unless said otherwise.
+ */
+export const dereferenceDocuments = async (
+  documents: Documents,
+  options: DereferenceDocumentsOptions,
+): Promise<any> => {
+  const dereferenced = await dereference(`${baseURI}root.json`, toOptions(documents, options));
+
+  return toJSON(dereferenced.result);
+};
+
+/**
+ * Dereferences as `dereferenceDocuments` does, then dereferences the result once more.
+ */
+export const dereferenceDocumentsTwice = async (
+  documents: Documents,
+  options: DereferenceDocumentsOptions,
+  { internal }: { readonly internal: boolean },
+): Promise<[any, any]> => {
+  const dereferenced = await dereference(`${baseURI}root.json`, toOptions(documents, options));
+  const first = toJSON(dereferenced.result);
+  const again = await dereferenceApiDOM(
+    dereferenced.result as any,
+    toOptions(documents, { ...options, internal }),
+  );
+
+  return [first, toJSON(again)];
 };
 
 /**
@@ -240,6 +268,21 @@ export const specifyResolveInternalReferenceObjects = ({
     });
   });
 
+  specify('should resolve kept references in a later internal pass', async function () {
+    const [first, second] = await dereferenceDocumentsTwice(
+      {
+        'root.json': document({
+          schemas: { Tag: { type: 'string' }, Local: ref('schemas', 'Tag') },
+        }),
+      },
+      { mediaType },
+      { internal: true },
+    );
+
+    assert.deepEqual(first.components.schemas.Local, ref('schemas', 'Tag'));
+    assert.deepEqual(second.components.schemas.Local, { type: 'string' });
+  });
+
   specify('should point a cycle of references at the imported document', async function () {
     const actual = await dereferenceDocuments(
       {
@@ -256,8 +299,7 @@ export const specifyResolveInternalReferenceObjects = ({
 };
 
 /**
- * Behavior of `resolve.internal: false` for Path Item Objects and `$ref` siblings, shared by the
- * OpenAPI 3.1 and 3.2 strategies.
+ * Behavior of `resolve.internal: false` for Path Item Objects, shared by the OpenAPI 3.x strategies.
  */
 export const specifyResolveInternalPathItems = ({
   mediaType,
@@ -272,30 +314,54 @@ export const specifyResolveInternalPathItems = ({
     ...fields,
   });
 
-  specify('should point a recursive imported Path Item at its document', async function () {
-    const pathItem = { $ref: './ext.json#/components/pathItems/Item' };
-    const actual = await dereferenceDocuments(
-      {
-        'root.json': document({ paths: { '/a': pathItem, '/b': pathItem } }),
-        'ext.json': document({
-          components: {
-            pathItems: {
-              Item: {
-                get: { callbacks: { c: { '{u}': { $ref: '#/components/pathItems/Item' } } } },
-              },
-            },
-          },
-        }),
-      },
-      { mediaType },
-    );
-    const expected = {
-      get: {
-        callbacks: { c: { '{u}': { $ref: `${baseURI}ext.json#/components/pathItems/Item` } } },
-      },
-    };
+  // OpenAPI 3.0 has no `components.pathItems`
+  const isComponent = !openapi.startsWith('3.0');
+  const location = isComponent ? 'components/pathItems' : 'x-items';
+  const items = (Item: unknown) =>
+    isComponent ? { components: { pathItems: { Item } } } : { 'x-items': { Item } };
 
-    assert.deepEqual(actual.paths, { '/a': expected, '/b': expected });
+  (['ignore', 'replace'] as const).forEach((circular) => {
+    specify(
+      `should point a recursive imported Path Item at its document when circular is ${circular}`,
+      async function () {
+        const pathItem = { $ref: `./ext.json#/${location}/Item` };
+        const actual = await dereferenceDocuments(
+          {
+            'root.json': document({ paths: { '/a': pathItem, '/b': pathItem } }),
+            'ext.json': document({
+              paths: {},
+              ...items({
+                get: { callbacks: { c: { '{u}': { $ref: `#/${location}/Item` } } } },
+              }),
+            }),
+          },
+          { mediaType, circular },
+        );
+        const expected = {
+          get: { callbacks: { c: { '{u}': { $ref: `${baseURI}ext.json#/${location}/Item` } } } },
+        };
+
+        assert.deepEqual(actual.paths, { '/a': expected, '/b': expected });
+      },
+    );
+  });
+};
+
+/**
+ * Behavior of `resolve.internal: false` for `$ref` siblings, shared by the OpenAPI 3.1 and 3.2
+ * strategies.
+ */
+export const specifyResolveInternalSiblings = ({
+  mediaType,
+  openapi,
+}: {
+  readonly mediaType: string;
+  readonly openapi: string;
+}) => {
+  const document = (fields: Record<string, unknown>) => ({
+    openapi,
+    info: { title: 't', version: '1' },
+    ...fields,
   });
 
   specify('should resolve siblings of a recursive $ref', async function () {

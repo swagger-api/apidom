@@ -250,7 +250,7 @@ class AsyncAPI3DereferenceVisitor {
     if (this.options.resolve.internal || !isInternalReference) return false;
     if (!isEntryDocument(this.reference)) return false;
 
-    markFinalReference(element);
+    markFinalReference(element, 'kept');
     return true;
   }
 
@@ -342,7 +342,7 @@ class AsyncAPI3DereferenceVisitor {
     }
 
     // a reference left by `resolve.internal: false` stays as it is
-    if (isFinalReference(referencingElement)) {
+    if (isFinalReference(referencingElement, this.options)) {
       return false;
     }
 
@@ -490,7 +490,7 @@ class AsyncAPI3DereferenceVisitor {
       // leave the circular reference in place, pointing where it can still be resolved
       if (circularURI !== undefined) {
         referencingElement.set('$ref', circularURI);
-        markFinalReference(referencingElement);
+        markFinalReference(referencingElement, 'circular');
         this.indirections.pop();
         return false;
       }

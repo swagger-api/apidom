@@ -2,6 +2,7 @@ import { mediaTypes } from '@swagger-api/apidom-ns-openapi-3-0';
 
 import {
   specifyResolveInternal,
+  specifyResolveInternalPathItems,
   specifyResolveInternalReferenceObjects,
 } from '../../../resolve-internal.ts';
 
@@ -21,6 +22,7 @@ describe('dereference', function () {
         };
 
         specifyResolveInternal(options);
+        specifyResolveInternalPathItems({ mediaType: options.mediaType, openapi: '3.0.3' });
         specifyResolveInternalReferenceObjects({ mediaType: options.mediaType, openapi: '3.0.3' });
       });
     });

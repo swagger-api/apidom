@@ -250,7 +250,7 @@ class AsyncAPI2DereferenceVisitor {
     if (this.options.resolve.internal || !isInternalReference) return false;
     if (!isEntryDocument(this.reference)) return false;
 
-    markFinalReference(element);
+    markFinalReference(element, 'kept');
     return true;
   }
 
@@ -343,7 +343,7 @@ class AsyncAPI2DereferenceVisitor {
     }
 
     // a reference left by `resolve.internal: false` stays as it is
-    if (isFinalReference(referencingElement)) {
+    if (isFinalReference(referencingElement, this.options)) {
       return false;
     }
 
@@ -476,7 +476,7 @@ class AsyncAPI2DereferenceVisitor {
       // leave the circular reference in place, pointing where it can still be resolved
       if (circularURI !== undefined) {
         referencingElement.set('$ref', circularURI);
-        markFinalReference(referencingElement);
+        markFinalReference(referencingElement, 'circular');
         this.indirections.pop();
         return false;
       }
@@ -607,7 +607,7 @@ class AsyncAPI2DereferenceVisitor {
     }
 
     // a reference left by `resolve.internal: false` stays as it is
-    if (isFinalReference(referencingElement)) {
+    if (isFinalReference(referencingElement, this.options)) {
       return undefined;
     }
 
@@ -709,11 +709,15 @@ class AsyncAPI2DereferenceVisitor {
         });
       }
 
+      const circularURI = this.options.resolve.internal
+        ? undefined
+        : toCircularReferenceURI(this.reference, reference, $refBaseURI);
+
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {
           type: 'channel-item',
           uri: reference.uri,
-          $ref: toValue(referencingElement.$ref),
+          $ref: circularURI ?? toValue(referencingElement.$ref),
         });
         const replacer =
           this.options.dereference.strategyOpts['asyncapi-2']?.circularReplacer ??
@@ -723,6 +727,14 @@ class AsyncAPI2DereferenceVisitor {
         link.replaceWith(replacement, mutationReplacer);
 
         return !parent ? replacement : undefined;
+      }
+
+      // leave the circular reference in place, pointing where it can still be resolved
+      if (circularURI !== undefined) {
+        referencingElement.set('$ref', circularURI);
+        markFinalReference(referencingElement, 'circular');
+        this.indirections.pop();
+        return undefined;
       }
     }
 
@@ -798,7 +810,7 @@ class AsyncAPI2DereferenceVisitor {
         mergedElement.content.push(item);
       });
       mergedElement.remove('$ref');
-      if (isFinalReference(referencedElement)) {
+      if (isFinalReference(referencedElement, this.options)) {
         mergedElement.set('$ref', toValue(referencedElement.get('$ref')));
       }
 

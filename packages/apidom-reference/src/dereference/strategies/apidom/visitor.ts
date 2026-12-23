@@ -133,7 +133,7 @@ class ApiDOMDereferenceVisitor {
     ancestors: [Element | Element[]],
   ) {
     // a reference left by `resolve.internal: false` stays as it is
-    if (isFinalReference(refElement)) {
+    if (isFinalReference(refElement, this.options)) {
       return false;
     }
 
@@ -145,7 +145,7 @@ class ApiDOMDereferenceVisitor {
 
     // ignore resolving internal RefElements
     if (!this.options.resolve.internal && isInternalReference && isEntryDocument(this.reference)) {
-      markFinalReference(refElement);
+      markFinalReference(refElement, 'kept');
       // skip traversing this ref element
       return false;
     }
@@ -201,7 +201,7 @@ class ApiDOMDereferenceVisitor {
         // rewritten in place, as the RefElement itself stays in the result
         // @ts-ignore
         refElement.content = circularURI; // eslint-disable-line no-param-reassign
-        markFinalReference(refElement);
+        markFinalReference(refElement, 'circular');
         return false;
       }
     }

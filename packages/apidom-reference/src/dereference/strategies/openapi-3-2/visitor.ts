@@ -308,7 +308,7 @@ class OpenAPI3_2DereferenceVisitor {
     if (this.options.resolve.internal || !isInternalReference) return false;
     if (!isEntryDocument(this.reference)) return false;
 
-    markFinalReference(element);
+    markFinalReference(element, 'kept');
     return true;
   }
 
@@ -480,7 +480,7 @@ class OpenAPI3_2DereferenceVisitor {
     }
 
     // a reference left by `resolve.internal: false` stays as it is
-    if (isFinalReference(referencingElement)) {
+    if (isFinalReference(referencingElement, this.options)) {
       return false;
     }
 
@@ -611,7 +611,7 @@ class OpenAPI3_2DereferenceVisitor {
       // leave the circular reference in place, pointing where it can still be resolved
       if (circularURI !== undefined) {
         referencingElement.set('$ref', circularURI);
-        markFinalReference(referencingElement);
+        markFinalReference(referencingElement, 'circular');
         this.indirections.pop();
         return false;
       }
@@ -754,7 +754,7 @@ class OpenAPI3_2DereferenceVisitor {
     }
 
     // a reference left by `resolve.internal: false` stays as it is
-    if (isFinalReference(referencingElement)) {
+    if (isFinalReference(referencingElement, this.options)) {
       return undefined;
     }
 
@@ -880,7 +880,7 @@ class OpenAPI3_2DereferenceVisitor {
       // leave the circular reference in place, pointing where it can still be resolved
       if (circularURI !== undefined) {
         referencingElement.set('$ref', circularURI);
-        markFinalReference(referencingElement);
+        markFinalReference(referencingElement, 'circular');
         this.indirections.pop();
         return undefined;
       }
@@ -968,7 +968,7 @@ class OpenAPI3_2DereferenceVisitor {
         mergedElement.content.push(item);
       });
       mergedElement.remove('$ref');
-      if (isFinalReference(referencedElement)) {
+      if (isFinalReference(referencedElement, this.options)) {
         mergedElement.set('$ref', toValue(referencedElement.get('$ref')));
       }
 
@@ -1328,7 +1328,7 @@ class OpenAPI3_2DereferenceVisitor {
     }
 
     // a reference left by `resolve.internal: false` stays as it is
-    if (isFinalReference(referencingElement)) {
+    if (isFinalReference(referencingElement, this.options)) {
       return undefined;
     }
 
@@ -1563,7 +1563,7 @@ class OpenAPI3_2DereferenceVisitor {
       // leave the circular reference in place, pointing where it can still be resolved
       if (circularURI !== undefined) {
         referencingElement.set('$ref', circularURI);
-        markFinalReference(referencingElement);
+        markFinalReference(referencingElement, 'circular');
         this.indirections.pop();
         return undefined;
       }
@@ -1677,7 +1677,7 @@ class OpenAPI3_2DereferenceVisitor {
         mergedElement.content.push(item);
       });
       mergedElement.remove('$ref');
-      if (isFinalReference(referencedElement)) {
+      if (isFinalReference(referencedElement, this.options)) {
         mergedElement.set('$ref', toValue(referencedElement.get('$ref')));
       }
       // annotate referenced element with info about original referencing element

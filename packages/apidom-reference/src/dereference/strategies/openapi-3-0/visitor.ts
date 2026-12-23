@@ -414,7 +414,7 @@ class OpenAPI3_0DereferenceVisitor {
       return true;
     if (!isEntryDocument(this.reference)) return false;
 
-    markFinalReference(element);
+    markFinalReference(element, 'kept');
     return true;
   }
 
@@ -601,7 +601,7 @@ class OpenAPI3_0DereferenceVisitor {
     }
 
     // a reference left by `resolve.internal: false` stays as it is
-    if (isFinalReference(referencingElement)) {
+    if (isFinalReference(referencingElement, this.options)) {
       return false;
     }
 
@@ -769,7 +769,7 @@ class OpenAPI3_0DereferenceVisitor {
       // leave the circular reference in place, pointing where it can still be resolved
       if (circularURI !== undefined) {
         referencingElement.set('$ref', circularURI);
-        markFinalReference(referencingElement);
+        markFinalReference(referencingElement, 'circular');
         this.indirections.pop();
         return false;
       }
@@ -893,7 +893,7 @@ class OpenAPI3_0DereferenceVisitor {
     }
 
     // a reference left by `resolve.internal: false` stays as it is
-    if (isFinalReference(referencingElement)) {
+    if (isFinalReference(referencingElement, this.options)) {
       return undefined;
     }
 
@@ -1027,11 +1027,17 @@ class OpenAPI3_0DereferenceVisitor {
         });
       }
 
+      const circularURI =
+        this.options.resolve.internal ||
+        this.options.dereference.strategyOpts['openapi-3-0']?.internalScope === 'entry'
+          ? undefined
+          : toCircularReferenceURI(this.reference, reference, $refBaseURI);
+
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {
           type: 'path-item',
           uri: reference.uri,
-          $ref: toValue(referencingElement.$ref),
+          $ref: circularURI ?? toValue(referencingElement.$ref),
         });
         const replacer =
           this.options.dereference.strategyOpts['openapi-3-0']?.circularReplacer ??
@@ -1041,6 +1047,14 @@ class OpenAPI3_0DereferenceVisitor {
         link.replaceWith(replacement, mutationReplacer);
 
         return !parent ? replacement : undefined;
+      }
+
+      // leave the circular reference in place, pointing where it can still be resolved
+      if (circularURI !== undefined) {
+        referencingElement.set('$ref', circularURI);
+        markFinalReference(referencingElement, 'circular');
+        this.indirections.pop();
+        return undefined;
       }
     }
 
@@ -1133,7 +1147,7 @@ class OpenAPI3_0DereferenceVisitor {
         mergedElement.content.push(item);
       });
       mergedElement.remove('$ref');
-      if (isFinalReference(referencedElement)) {
+      if (isFinalReference(referencedElement, this.options)) {
         mergedElement.set('$ref', toValue(referencedElement.get('$ref')));
       }
 

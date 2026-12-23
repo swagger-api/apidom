@@ -1,8 +1,11 @@
+import { assert } from 'chai';
 import { mediaTypes } from '@swagger-api/apidom-ns-asyncapi-2';
 
 import {
   specifyResolveInternal,
   specifyResolveInternalMessages,
+  dereferenceDocuments,
+  baseURI,
 } from '../../../resolve-internal.ts';
 
 describe('dereference', function () {
@@ -22,6 +25,36 @@ describe('dereference', function () {
 
         specifyResolveInternal(options);
         specifyResolveInternalMessages({ mediaType: options.mediaType, asyncapi: '2.6.0' });
+
+        (['ignore', 'replace'] as const).forEach((circular) => {
+          specify(
+            `should point a cycle of Channel Items at its document when circular is ${circular}`,
+            async function () {
+              const info = { title: 't', version: '1' };
+              const channel = (name: string) => ({ $ref: `#/components/channels/${name}` });
+              const actual = await dereferenceDocuments(
+                {
+                  'root.json': {
+                    asyncapi: '2.6.0',
+                    info,
+                    channels: { c: { $ref: './ext.json#/components/channels/A' } },
+                  },
+                  'ext.json': {
+                    asyncapi: '2.6.0',
+                    info,
+                    channels: {},
+                    components: { channels: { A: channel('B'), B: channel('A') } },
+                  },
+                },
+                { mediaType: options.mediaType, circular },
+              );
+
+              assert.deepEqual(actual.channels, {
+                c: { $ref: `${baseURI}ext.json#/components/channels/A` },
+              });
+            },
+          );
+        });
       });
     });
   });

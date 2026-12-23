@@ -1,7 +1,8 @@
-import { Element, isElement } from '@swagger-api/apidom-core';
+import { Element, isElement, toValue } from '@swagger-api/apidom-core';
 
 import * as url from '../util/url.ts';
 import type Reference from '../Reference.ts';
+import type { ReferenceOptions } from '../options/index.ts';
 
 /**
  * @public
@@ -61,16 +62,29 @@ export const toCircularReferenceURI = (
 };
 
 /**
- * Marks a reference which `resolve.internal: false` leaves in the result: either one kept as
- * written, or a circular one rewritten. It is final: resolving it again, possibly against another
- * document, would give a wrong or circular result. Copies of the element keep the mark in `meta`.
+ * Why `resolve.internal: false` leaves a reference in the result: `kept` as written, or a
+ * `circular` one, rewritten.
  * @public
  */
-export const markFinalReference = (element: Element): void => {
-  element.setMetaProperty('ref-final', true);
+export type FinalReferenceReason = 'kept' | 'circular';
+
+/**
+ * Marks a reference which `resolve.internal: false` leaves in the result. Resolving it again,
+ * possibly against another document, would give a wrong or circular result. Copies of the element
+ * keep the mark in `meta`.
+ * @public
+ */
+export const markFinalReference = (element: Element, reason: FinalReferenceReason): void => {
+  element.setMetaProperty('ref-final', reason);
 };
 
 /**
+ * Whether a marked reference has to stay as it is. A `kept` one is resolved by a later pass with
+ * `resolve.internal: true`; a `circular` one never, as that would make the result circular.
  * @public
  */
-export const isFinalReference = (element: Element): boolean => element.meta.hasKey('ref-final');
+export const isFinalReference = (element: Element, options: ReferenceOptions): boolean => {
+  const reason = element.meta.get('ref-final');
+
+  return reason !== undefined && (!options.resolve.internal || toValue(reason) === 'circular');
+};

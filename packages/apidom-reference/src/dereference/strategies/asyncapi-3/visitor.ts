@@ -3,6 +3,7 @@ import {
   isElement,
   isMemberElement,
   isPrimitiveElement,
+  isObjectElement,
   IdentityManager,
   cloneDeep,
   cloneShallow,
@@ -398,7 +399,22 @@ class AsyncAPI3DereferenceVisitor {
      * Applying semantics to a referenced element if semantics are missing.
      */
     if (isPrimitiveElement(referencedElement)) {
-      const referencedElementType = toValue(referencingElement.meta.get('referenced-element'));
+      let referencedElementType = toValue(referencingElement.meta.get('referenced-element'));
+
+      // `payload` and `headers` of a message point at a schema, and have no element class
+      if (['ref-payload', 'ref-header'].includes(referencedElementType)) {
+        referencedElementType = 'schema';
+      }
+
+      // wherever a Schema Object is expected, a Multi Format Schema Object is allowed as well
+      if (
+        referencedElementType === 'schema' &&
+        isObjectElement(referencedElement) &&
+        referencedElement.hasKey('schemaFormat')
+      ) {
+        referencedElementType = 'multiFormatSchema';
+      }
+
       const cacheKey = `${referencedElementType}-${toValue(identityManager.identify(referencedElement))}`;
 
       if (this.refractCache.has(cacheKey)) {

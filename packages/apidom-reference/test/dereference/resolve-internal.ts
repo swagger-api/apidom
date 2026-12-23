@@ -10,14 +10,15 @@ export type Documents = Record<string, unknown>;
 export interface DereferenceDocumentsOptions {
   readonly mediaType: string;
   readonly circular?: 'ignore' | 'replace';
+  readonly internal?: boolean;
 }
 
 /**
- * Dereferences the in-memory `root.json` with `resolve.internal: false`.
+ * Dereferences the in-memory `root.json`, with `resolve.internal: false` unless said otherwise.
  */
 export const dereferenceDocuments = async (
   documents: Documents,
-  { mediaType, circular = 'ignore' }: DereferenceDocumentsOptions,
+  { mediaType, circular = 'ignore', internal = false }: DereferenceDocumentsOptions,
 ): Promise<any> => {
   const memoryResolver: any = {
     name: 'memory',
@@ -27,7 +28,7 @@ export const dereferenceDocuments = async (
   };
   const dereferenced = await dereference(`${baseURI}root.json`, {
     parse: { mediaType },
-    resolve: { internal: false, resolvers: [memoryResolver] },
+    resolve: { internal, resolvers: [memoryResolver] },
     dereference: {
       circular,
       circularReplacer: (refElement: RefElement) =>

@@ -33,7 +33,14 @@ import {
 
 import MaximumDereferenceDepthError from '../../../errors/MaximumDereferenceDepthError.ts';
 import MaximumResolveDepthError from '../../../errors/MaximumResolveDepthError.ts';
-import { AncestorLineage } from '../../util.ts';
+import {
+  AncestorLineage,
+  isEntryDocument,
+  toCircularReferenceURI,
+  markCircularReplacement,
+  markFinalReference,
+  isFinalReference,
+} from '../../util.ts';
 import * as url from '../../../util/url.ts';
 import parse from '../../../parse/index.ts';
 import Reference from '../../../Reference.ts';
@@ -381,6 +388,21 @@ class OpenAPI2DereferenceVisitor {
     };
   }
 
+  /**
+   * Whether a reference is left unresolved because of `resolve.internal: false`: only when both
+   * the document containing it and its target are the entry document. Such a reference is marked,
+   * so that it stays unresolved wherever its copies end up.
+   * With `internalScope: 'entry'`, `isInternalReference` already refers to the entry document.
+   */
+  protected keepReference(element: Element, isInternalReference: boolean): boolean {
+    if (this.options.resolve.internal || !isInternalReference) return false;
+    if (this.options.dereference.strategyOpts['openapi-2']?.internalScope === 'entry') return true;
+    if (!isEntryDocument(this.reference)) return false;
+
+    markFinalReference(element, 'kept');
+    return true;
+  }
+
   protected toBaseURI(uri: string): string {
     return url.resolve(this.reference.uri, url.sanitize(url.stripHash(uri)));
   }
@@ -559,6 +581,11 @@ class OpenAPI2DereferenceVisitor {
       return false;
     }
 
+    // a reference left by `resolve.internal: false` stays as it is
+    if (isFinalReference(referencingElement, this.options)) {
+      return false;
+    }
+
     // skip referencing element another visitor deliberately left unresolved
     if (this.skippedReferences.has(referencingElement)) {
       return false;
@@ -571,7 +598,7 @@ class OpenAPI2DereferenceVisitor {
     const isExternalReference = !isInternalReference;
 
     // ignore resolving internal Reference Objects
-    if (!this.options.resolve.internal && isInternalReference) {
+    if (this.keepReference(referencingElement, isInternalReference)) {
       this.markSkipped(referencingElement, false);
       // skip traversing this reference element and all it's child elements
       return false;
@@ -699,20 +726,38 @@ class OpenAPI2DereferenceVisitor {
         });
       }
 
+      const circularURI =
+        this.options.resolve.internal ||
+        this.options.dereference.strategyOpts['openapi-2']?.internalScope === 'entry'
+          ? undefined
+          : toCircularReferenceURI(
+              this.reference,
+              reference,
+              url.resolve(this.reference.uri, toValue(referencingElement.$ref)),
+            );
+
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {
           type: 'reference',
           uri: reference.uri,
-          $ref: toValue(referencingElement.$ref),
+          $ref: circularURI ?? toValue(referencingElement.$ref),
         });
         const replacer =
           this.options.dereference.strategyOpts['openapi-2']?.circularReplacer ??
           this.options.dereference.circularReplacer;
-        const replacement = replacer(refElement);
+        const replacement = markCircularReplacement(replacer(refElement), circularURI);
 
         link.replaceWith(replacement, mutationReplacer);
 
         return !parent ? replacement : false;
+      }
+
+      // leave the circular reference in place, pointing where it can still be resolved
+      if (circularURI !== undefined) {
+        referencingElement.set('$ref', circularURI);
+        markFinalReference(referencingElement, 'circular');
+        this.indirections.pop();
+        return false;
       }
     }
 
@@ -834,6 +879,11 @@ class OpenAPI2DereferenceVisitor {
       return false;
     }
 
+    // a reference left by `resolve.internal: false` stays as it is
+    if (isFinalReference(referencingElement, this.options)) {
+      return undefined;
+    }
+
     // skip referencing element another visitor deliberately left unresolved
     if (this.skippedReferences.has(referencingElement)) {
       return undefined;
@@ -846,7 +896,7 @@ class OpenAPI2DereferenceVisitor {
     const isExternalReference = !isInternalReference;
 
     // ignore resolving internal Path Item Objects
-    if (!this.options.resolve.internal && isInternalReference) {
+    if (this.keepReference(referencingElement, isInternalReference)) {
       this.markSkipped(referencingElement, false);
       // skip traversing this Path Item element but traverse all it's child elements
       return undefined;
@@ -965,20 +1015,38 @@ class OpenAPI2DereferenceVisitor {
         });
       }
 
+      const circularURI =
+        this.options.resolve.internal ||
+        this.options.dereference.strategyOpts['openapi-2']?.internalScope === 'entry'
+          ? undefined
+          : toCircularReferenceURI(
+              this.reference,
+              reference,
+              url.resolve(this.reference.uri, toValue(referencingElement.$ref)),
+            );
+
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {
           type: 'path-item',
           uri: reference.uri,
-          $ref: toValue(referencingElement.$ref),
+          $ref: circularURI ?? toValue(referencingElement.$ref),
         });
         const replacer =
           this.options.dereference.strategyOpts['openapi-2']?.circularReplacer ??
           this.options.dereference.circularReplacer;
-        const replacement = replacer(refElement);
+        const replacement = markCircularReplacement(replacer(refElement), circularURI);
 
         link.replaceWith(replacement, mutationReplacer);
 
         return !parent ? replacement : false;
+      }
+
+      // leave the circular reference in place, pointing where it can still be resolved
+      if (circularURI !== undefined) {
+        referencingElement.set('$ref', circularURI);
+        markFinalReference(referencingElement, 'circular');
+        this.indirections.pop();
+        return undefined;
       }
     }
 
@@ -1069,6 +1137,9 @@ class OpenAPI2DereferenceVisitor {
         mergedElement.content.push(item);
       });
       mergedElement.remove('$ref');
+      if (isFinalReference(referencedElement, this.options)) {
+        mergedElement.set('$ref', toValue(referencedElement.get('$ref')));
+      }
 
       // annotate referenced element with info about original referencing element
       mergedElement.setMetaProperty('ref-fields', {
@@ -1116,6 +1187,11 @@ class OpenAPI2DereferenceVisitor {
       return false;
     }
 
+    // a reference left by `resolve.internal: false` stays as it is
+    if (isFinalReference(referencingElement, this.options)) {
+      return false;
+    }
+
     // skip referencing element another visitor deliberately left unresolved
     if (this.skippedReferences.has(referencingElement)) {
       return false;
@@ -1128,7 +1204,7 @@ class OpenAPI2DereferenceVisitor {
     const isExternalReference = !isInternalReference;
 
     // ignore resolving internal JSONReference Objects
-    if (!this.options.resolve.internal && isInternalReference) {
+    if (this.keepReference(referencingElement, isInternalReference)) {
       this.markSkipped(referencingElement, false);
       // skip traversing this JSONReference element and all it's child elements
       return false;
@@ -1254,20 +1330,38 @@ class OpenAPI2DereferenceVisitor {
         });
       }
 
+      const circularURI =
+        this.options.resolve.internal ||
+        this.options.dereference.strategyOpts['openapi-2']?.internalScope === 'entry'
+          ? undefined
+          : toCircularReferenceURI(
+              this.reference,
+              reference,
+              url.resolve(this.reference.uri, toValue(referencingElement.$ref)),
+            );
+
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {
           type: 'json-reference',
           uri: reference.uri,
-          $ref: toValue(referencingElement.$ref),
+          $ref: circularURI ?? toValue(referencingElement.$ref),
         });
         const replacer =
           this.options.dereference.strategyOpts['openapi-2']?.circularReplacer ??
           this.options.dereference.circularReplacer;
-        const replacement = replacer(refElement);
+        const replacement = markCircularReplacement(replacer(refElement), circularURI);
 
         link.replaceWith(replacement, mutationReplacer);
 
         return !parent ? replacement : false;
+      }
+
+      // leave the circular reference in place, pointing where it can still be resolved
+      if (circularURI !== undefined) {
+        referencingElement.set('$ref', circularURI);
+        markFinalReference(referencingElement, 'circular');
+        this.indirections.pop();
+        return false;
       }
     }
 

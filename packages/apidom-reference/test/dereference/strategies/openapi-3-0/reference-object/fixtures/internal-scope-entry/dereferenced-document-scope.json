@@ -12,7 +12,11 @@
           "required": true
         },
         "externalRef": {
-          "$ref": "#/indirection"
+          "name": "externalParameter",
+          "in": "query",
+          "schema": {
+            "type": "string"
+          }
         }
       },
       "schemas": {

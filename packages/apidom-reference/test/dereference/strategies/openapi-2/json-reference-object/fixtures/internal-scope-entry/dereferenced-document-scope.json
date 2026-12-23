@@ -6,7 +6,7 @@
         "type": "object",
         "properties": {
           "tag": {
-            "$ref": "#/definitions/Tag"
+            "type": "string"
           },
           "owner": {
             "$ref": "#/definitions/Person"

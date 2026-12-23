@@ -139,7 +139,9 @@ const defaultOptions: ReferenceOptions & { readonly flatten: ReferenceFlattenOpt
     strategyOpts: {},
     /**
      * Determines whether internal references will be resolved.
-     * Internal references will simply be ignored.
+     * If disabled, references are left as they are when both the document containing them and
+     * their target are the entry document. References written in other documents are still
+     * resolved; circular ones which cannot be inlined are rewritten to a resolvable URI.
      */
     internal: true,
     /**

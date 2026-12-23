@@ -1,0 +1,381 @@
+import { assert } from 'chai';
+import { ObjectElement, RefElement, toValue } from '@swagger-api/apidom-core';
+
+import { dereference } from '../../src/index.ts';
+
+export const baseURI = 'https://example.test/';
+
+export type Documents = Record<string, unknown>;
+
+export interface DereferenceDocumentsOptions {
+  readonly mediaType: string;
+  readonly circular?: 'ignore' | 'replace';
+}
+
+/**
+ * Dereferences the in-memory `root.json` with `resolve.internal: false`.
+ */
+export const dereferenceDocuments = async (
+  documents: Documents,
+  { mediaType, circular = 'ignore' }: DereferenceDocumentsOptions,
+): Promise<any> => {
+  const memoryResolver: any = {
+    name: 'memory',
+    canRead: (file: { uri: string }) => file.uri.startsWith(baseURI),
+    read: async (file: { uri: string }) =>
+      Buffer.from(JSON.stringify(documents[file.uri.slice(baseURI.length)])),
+  };
+  const dereferenced = await dereference(`${baseURI}root.json`, {
+    parse: { mediaType },
+    resolve: { internal: false, resolvers: [memoryResolver] },
+    dereference: {
+      circular,
+      circularReplacer: (refElement: RefElement) =>
+        new ObjectElement({ $ref: toValue(refElement.meta.get('$ref')) }),
+    },
+  });
+
+  // fails on circular structures
+  return JSON.parse(JSON.stringify(toValue(dereferenced.result)));
+};
+
+/**
+ * Asserts that every `#/...` reference in the value points at something in that value.
+ */
+export const assertLocalRefsResolve = (root: any) => {
+  const walk = (value: any) => {
+    if (value === null || typeof value !== 'object') return;
+
+    if (typeof value.$ref === 'string' && value.$ref.startsWith('#/')) {
+      const target = value.$ref
+        .slice(2)
+        .split('/')
+        .reduce((acc: any, token: string) => acc?.[token], root);
+      assert.isDefined(target, `dangling reference ${value.$ref}`);
+    }
+
+    Object.values(value).forEach(walk);
+  };
+
+  walk(root);
+};
+
+export interface SpecifyResolveInternalOptions {
+  readonly mediaType: string;
+  /** Builds a document holding the given named schemas. */
+  readonly document: (schemas: Record<string, unknown>) => unknown;
+  /** JSON Pointer tokens leading to the named schemas, e.g. `['components', 'schemas']`. */
+  readonly location: string[];
+}
+
+/**
+ * Behavior of `resolve.internal: false` shared by the specification strategies.
+ */
+export const specifyResolveInternal = ({
+  mediaType,
+  document,
+  location,
+}: SpecifyResolveInternalOptions) => {
+  const ref = (name: string, file = '') => ({ $ref: `${file}#/${location.join('/')}/${name}` });
+  const object = (properties: Record<string, unknown>) => ({ type: 'object', properties });
+  const integer = { type: 'integer' };
+  const string = { type: 'string' };
+
+  const run = async (documents: Documents, circular?: 'ignore' | 'replace') => {
+    const actual = await dereferenceDocuments(documents, { mediaType, circular });
+    assertLocalRefsResolve(actual);
+    return location.reduce((acc, token) => acc[token], actual);
+  };
+
+  specify(
+    'should resolve references local to an imported document and keep entry ones',
+    async function () {
+      const actual = await run({
+        'root.json': document({
+          Tag: integer,
+          External: ref('PetWithTag', './ext.json'),
+          Local: ref('Tag'),
+        }),
+        'ext.json': document({ PetWithTag: object({ tag: ref('Tag') }), Tag: string }),
+      });
+
+      assert.deepEqual(actual, {
+        Tag: integer,
+        External: object({ tag: string }),
+        Local: ref('Tag'),
+      });
+    },
+  );
+
+  specify('should resolve a reference local to the last document of a chain', async function () {
+    const actual = await run({
+      'root.json': document({ Name: integer, External: ref('Pet', './second.json') }),
+      'second.json': document({ Pet: object({ tag: ref('Tag', './third.json') }) }),
+      'third.json': document({ Tag: object({ name: ref('Name') }), Name: string }),
+    });
+
+    assert.deepEqual(actual, {
+      Name: integer,
+      External: object({ tag: object({ name: string }) }),
+    });
+  });
+
+  specify('should handle an imported document referring back to the entry one', async function () {
+    const actual = await run({
+      'root.json': document({
+        First: ref('Holder', './ext.json'),
+        Tag: integer,
+        Alias: ref('Tag'),
+        Second: ref('Holder', './ext.json'),
+      }),
+      'ext.json': document({
+        Holder: object({ alias: ref('Alias', './root.json'), tag: ref('Tag', './root.json') }),
+        Tag: string,
+        Alias: string,
+      }),
+    });
+    const holder = object({ alias: ref('Tag'), tag: integer });
+
+    assert.deepEqual(actual, { First: holder, Tag: integer, Alias: ref('Tag'), Second: holder });
+  });
+
+  (['ignore', 'replace'] as const).forEach((circular) => {
+    context(`and circular is ${circular}`, function () {
+      specify('should point a recursive imported schema at its document', async function () {
+        const actual = await run(
+          {
+            'root.json': document({
+              First: ref('Node', './ext.json'),
+              Second: ref('Node', './ext.json'),
+            }),
+            'ext.json': document({ Node: object({ next: ref('Node') }) }),
+          },
+          circular,
+        );
+        const node = object({ next: ref('Node', `${baseURI}ext.json`) });
+
+        assert.deepEqual(actual, { First: node, Second: node });
+      });
+
+      specify('should handle mutually recursive imported schemas', async function () {
+        const actual = await run(
+          {
+            'root.json': document({
+              First: ref('A', './ext.json'),
+              Second: ref('B', './ext.json'),
+              Third: ref('A', './ext.json'),
+            }),
+            'ext.json': document({
+              A: object({ b: ref('B') }),
+              B: object({ a: ref('A') }),
+            }),
+          },
+          circular,
+        );
+        const cut = ref('A', `${baseURI}ext.json`);
+        const a = object({ b: object({ a: cut }) });
+
+        assert.deepEqual(actual.First, a);
+        assert.deepEqual(actual.Third, a);
+        // B was already cut while resolving First
+        assert.deepEqual(actual.Second, object({ a: cut }));
+      });
+
+      specify('should point a cycle through the entry document at it', async function () {
+        const actual = await run(
+          {
+            'root.json': document({ A: ref('B', './ext.json') }),
+            'ext.json': document({ B: object({ back: ref('A', './root.json') }) }),
+          },
+          circular,
+        );
+
+        assert.deepEqual(actual, { A: object({ back: ref('A') }) });
+      });
+    });
+  });
+};
+
+/**
+ * Behavior of `resolve.internal: false` for Reference Objects other than Schema Objects, shared by
+ * the OpenAPI 3.x strategies.
+ */
+export const specifyResolveInternalReferenceObjects = ({
+  mediaType,
+  openapi,
+}: {
+  readonly mediaType: string;
+  readonly openapi: string;
+}) => {
+  const document = (components: Record<string, unknown>) => ({
+    openapi,
+    info: { title: 't', version: '1' },
+    paths: {},
+    components,
+  });
+  const ref = (section: string, name: string, file = '') => ({
+    $ref: `${file}#/components/${section}/${name}`,
+  });
+
+  specify('should resolve local Parameter and Response Object references', async function () {
+    const actual = await dereferenceDocuments(
+      {
+        'root.json': document({
+          parameters: { External: ref('parameters', 'Alias', './ext.json') },
+          responses: { External: ref('responses', 'Alias', './ext.json') },
+        }),
+        'ext.json': document({
+          parameters: { Alias: ref('parameters', 'Id'), Id: { in: 'query', name: 'id' } },
+          responses: { Alias: ref('responses', 'Ok'), Ok: { description: 'ok' } },
+        }),
+      },
+      { mediaType },
+    );
+    assertLocalRefsResolve(actual);
+
+    assert.deepEqual(actual.components, {
+      parameters: { External: { in: 'query', name: 'id' } },
+      responses: { External: { description: 'ok' } },
+    });
+  });
+
+  specify('should point a cycle of references at the imported document', async function () {
+    const actual = await dereferenceDocuments(
+      {
+        'root.json': document({ schemas: { External: ref('schemas', 'A', './ext.json') } }),
+        'ext.json': document({ schemas: { A: ref('schemas', 'B'), B: ref('schemas', 'A') } }),
+      },
+      { mediaType },
+    );
+
+    assert.deepEqual(actual.components, {
+      schemas: { External: ref('schemas', 'A', `${baseURI}ext.json`) },
+    });
+  });
+};
+
+/**
+ * Behavior of `resolve.internal: false` for Path Item Objects and `$ref` siblings, shared by the
+ * OpenAPI 3.1 and 3.2 strategies.
+ */
+export const specifyResolveInternalPathItems = ({
+  mediaType,
+  openapi,
+}: {
+  readonly mediaType: string;
+  readonly openapi: string;
+}) => {
+  const document = (fields: Record<string, unknown>) => ({
+    openapi,
+    info: { title: 't', version: '1' },
+    ...fields,
+  });
+
+  specify('should point a recursive imported Path Item at its document', async function () {
+    const pathItem = { $ref: './ext.json#/components/pathItems/Item' };
+    const actual = await dereferenceDocuments(
+      {
+        'root.json': document({ paths: { '/a': pathItem, '/b': pathItem } }),
+        'ext.json': document({
+          components: {
+            pathItems: {
+              Item: {
+                get: { callbacks: { c: { '{u}': { $ref: '#/components/pathItems/Item' } } } },
+              },
+            },
+          },
+        }),
+      },
+      { mediaType },
+    );
+    const expected = {
+      get: {
+        callbacks: { c: { '{u}': { $ref: `${baseURI}ext.json#/components/pathItems/Item` } } },
+      },
+    };
+
+    assert.deepEqual(actual.paths, { '/a': expected, '/b': expected });
+  });
+
+  specify('should resolve siblings of a recursive $ref', async function () {
+    const node = { $ref: '#/components/schemas/Node' };
+    const actual = await dereferenceDocuments(
+      {
+        'root.json': document({
+          components: { schemas: { External: { $ref: './ext.json#/components/schemas/Node' } } },
+        }),
+        'ext.json': document({
+          components: {
+            schemas: {
+              Node: {
+                properties: {
+                  next: { ...node, properties: { name: { $ref: '#/components/schemas/Name' } } },
+                },
+              },
+              Name: { type: 'string' },
+            },
+          },
+        }),
+      },
+      { mediaType },
+    );
+    assertLocalRefsResolve(actual);
+
+    assert.deepEqual(actual.components.schemas.External, {
+      properties: {
+        next: {
+          $ref: `${baseURI}ext.json#/components/schemas/Node`,
+          properties: { name: { type: 'string' } },
+        },
+      },
+    });
+  });
+};
+
+/**
+ * Behavior of local `$id` and `$anchor` references inside imported JSON Schema 2020-12 schemas.
+ */
+export const specifyResolveInternalIdentifiers = ({
+  mediaType,
+  document,
+  location,
+}: SpecifyResolveInternalOptions) => {
+  const run = async (documents: Documents) => {
+    const actual = await dereferenceDocuments(documents, { mediaType });
+    assertLocalRefsResolve(actual);
+    return location.reduce((acc, token) => acc[token], actual);
+  };
+  const ref = (name: string, file = '') => ({ $ref: `${file}#/${location.join('/')}/${name}` });
+
+  specify('should resolve local $id and $anchor references of imported schemas', async function () {
+    const $id = 'https://example.test/schemas/holder';
+    const actual = await run({
+      'root.json': document({
+        Anchor: { $anchor: 'tag', type: 'integer' },
+        WithId: ref('WithId', './ext.json'),
+        WithAnchor: ref('WithAnchor', './ext.json'),
+        Local: { $ref: '#tag' },
+      }),
+      'ext.json': document({
+        WithId: {
+          $id,
+          $defs: { name: { type: 'string' } },
+          properties: { name: { $ref: '#/$defs/name' } },
+        },
+        WithAnchor: { properties: { tag: { $ref: '#tag' } } },
+        Anchor: { $anchor: 'tag', type: 'string' },
+      }),
+    });
+
+    assert.deepEqual(actual, {
+      Anchor: { $anchor: 'tag', type: 'integer' },
+      WithId: {
+        $id,
+        $defs: { name: { type: 'string' } },
+        properties: { name: { type: 'string' } },
+      },
+      WithAnchor: { properties: { tag: { $anchor: 'tag', type: 'string' } } },
+      Local: { $ref: '#tag' },
+    });
+  });
+};

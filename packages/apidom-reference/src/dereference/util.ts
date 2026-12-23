@@ -1,5 +1,8 @@
 import { Element, isElement } from '@swagger-api/apidom-core';
 
+import * as url from '../util/url.ts';
+import type Reference from '../Reference.ts';
+
 /**
  * @public
  */
@@ -27,3 +30,47 @@ export class AncestorLineage<T extends Element> extends Array<Set<T>> {
     return undefined;
   }
 }
+
+/**
+ * Whether the reference is the entry document of its reference set.
+ * @public
+ */
+export const isEntryDocument = (reference: Reference): boolean =>
+  url.stripHash(reference.uri) === url.stripHash(reference.refSet!.rootRef!.uri);
+
+/**
+ * With `resolve.internal: false`, a circular reference which starts or ends outside the entry
+ * document cannot be inlined, nor kept as written: it would dangle in the result. Returns the
+ * URI to write in its place, or `undefined` when the reference needs no rewriting.
+ *
+ * The URI is absolute, unless the target is in the entry document and the reference is not
+ * resolved against a base URI of its own (`$id`), in which case the fragment is enough.
+ * @public
+ */
+export const toCircularReferenceURI = (
+  current: Reference,
+  target: Reference,
+  targetURI: string,
+  hasBaseURI = false,
+): string | undefined => {
+  if (isEntryDocument(current) && isEntryDocument(target)) return undefined;
+
+  const isEntryTarget = url.stripHash(targetURI) === url.stripHash(current.refSet!.rootRef!.uri);
+
+  return isEntryTarget && !hasBaseURI ? url.getHash(targetURI) : targetURI;
+};
+
+/**
+ * Marks a reference which `resolve.internal: false` leaves in the result: either one kept as
+ * written, or a circular one rewritten. It is final: resolving it again, possibly against another
+ * document, would give a wrong or circular result. Copies of the element keep the mark in `meta`.
+ * @public
+ */
+export const markFinalReference = (element: Element): void => {
+  element.setMetaProperty('ref-final', true);
+};
+
+/**
+ * @public
+ */
+export const isFinalReference = (element: Element): boolean => element.meta.hasKey('ref-final');

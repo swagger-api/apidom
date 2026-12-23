@@ -9,7 +9,11 @@
               "$ref": "#/parameters/userIdRef"
             },
             {
-              "$ref": "#/indirection"
+              "name": "externalParameter",
+              "in": "body",
+              "schema": {
+                "type": "string"
+              }
             }
           ],
           "responses": {

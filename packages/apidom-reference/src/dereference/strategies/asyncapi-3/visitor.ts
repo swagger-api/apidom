@@ -30,7 +30,13 @@ import {
 
 import MaximumDereferenceDepthError from '../../../errors/MaximumDereferenceDepthError.ts';
 import MaximumResolveDepthError from '../../../errors/MaximumResolveDepthError.ts';
-import { AncestorLineage } from '../../util.ts';
+import {
+  AncestorLineage,
+  isEntryDocument,
+  toCircularReferenceURI,
+  markFinalReference,
+  isFinalReference,
+} from '../../util.ts';
 import * as url from '../../../util/url.ts';
 import parse from '../../../parse/index.ts';
 import Reference from '../../../Reference.ts';
@@ -234,6 +240,19 @@ class AsyncAPI3DereferenceVisitor {
     };
   }
 
+  /**
+   * Whether a reference is left unresolved because of `resolve.internal: false`: only when both
+   * the document containing it and its target are the entry document. Such a reference is marked,
+   * so that it stays unresolved wherever its copies end up.
+   */
+  protected keepReference(element: Element, isInternalReference: boolean): boolean {
+    if (this.options.resolve.internal || !isInternalReference) return false;
+    if (!isEntryDocument(this.reference)) return false;
+
+    markFinalReference(element);
+    return true;
+  }
+
   protected toBaseURI(uri: string): string {
     return url.resolve(this.reference.uri, url.sanitize(url.stripHash(uri)));
   }
@@ -321,6 +340,11 @@ class AsyncAPI3DereferenceVisitor {
       return false;
     }
 
+    // a reference left by `resolve.internal: false` stays as it is
+    if (isFinalReference(referencingElement)) {
+      return false;
+    }
+
     const [ancestorsLineage, directAncestors] = this.toAncestorLineage([...ancestors, parent]);
 
     const retrievalURI = this.toBaseURI(toValue(referencingElement.$ref));
@@ -328,7 +352,7 @@ class AsyncAPI3DereferenceVisitor {
     const isExternalReference = !isInternalReference;
 
     // ignore resolving internal Reference Objects
-    if (!this.options.resolve.internal && isInternalReference) {
+    if (this.keepReference(referencingElement, isInternalReference)) {
       // skip traversing this reference and all it's child elements
       return false;
     }
@@ -427,11 +451,15 @@ class AsyncAPI3DereferenceVisitor {
         });
       }
 
+      const circularURI = this.options.resolve.internal
+        ? undefined
+        : toCircularReferenceURI(this.reference, reference, $refBaseURI);
+
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {
           type: 'reference',
           uri: reference.uri,
-          $ref: toValue(referencingElement.$ref),
+          $ref: circularURI ?? toValue(referencingElement.$ref),
         });
         const replacer =
           this.options.dereference.strategyOpts['asyncapi-3']?.circularReplacer ??
@@ -441,6 +469,14 @@ class AsyncAPI3DereferenceVisitor {
         link.replaceWith(replacement, mutationReplacer);
 
         return !parent ? replacement : false;
+      }
+
+      // leave the circular reference in place, pointing where it can still be resolved
+      if (circularURI !== undefined) {
+        referencingElement.set('$ref', circularURI);
+        markFinalReference(referencingElement);
+        this.indirections.pop();
+        return false;
       }
     }
 

@@ -40,7 +40,13 @@ import * as url from '../../../util/url.ts';
 import parse from '../../../parse/index.ts';
 import Reference from '../../../Reference.ts';
 import ReferenceSet from '../../../ReferenceSet.ts';
-import { AncestorLineage } from '../../util.ts';
+import {
+  AncestorLineage,
+  isEntryDocument,
+  toCircularReferenceURI,
+  markFinalReference,
+  isFinalReference,
+} from '../../util.ts';
 import type { ReferenceOptions } from '../../../options/index.ts';
 
 // @ts-ignore
@@ -396,6 +402,22 @@ class OpenAPI3_0DereferenceVisitor {
     this.markSkipped(element, isExternalReference);
   }
 
+  /**
+   * Whether a reference is left unresolved because of `resolve.internal: false`: only when both
+   * the document containing it and its target are the entry document. Such a reference is marked,
+   * so that it stays unresolved wherever its copies end up.
+   * With `internalScope: 'entry'`, `isInternalReference` already refers to the entry document.
+   */
+  protected keepReference(element: Element, isInternalReference: boolean): boolean {
+    if (this.options.resolve.internal || !isInternalReference) return false;
+    if (this.options.dereference.strategyOpts['openapi-3-0']?.internalScope === 'entry')
+      return true;
+    if (!isEntryDocument(this.reference)) return false;
+
+    markFinalReference(element);
+    return true;
+  }
+
   protected toBaseURI(uri: string): string {
     return url.resolve(this.reference.uri, url.sanitize(url.stripHash(uri)));
   }
@@ -578,6 +600,11 @@ class OpenAPI3_0DereferenceVisitor {
       return false;
     }
 
+    // a reference left by `resolve.internal: false` stays as it is
+    if (isFinalReference(referencingElement)) {
+      return false;
+    }
+
     // skip referencing element another visitor deliberately left unresolved
     if (this.skippedReferences.has(referencingElement)) {
       return false;
@@ -590,7 +617,7 @@ class OpenAPI3_0DereferenceVisitor {
     const isExternalReference = !isInternalReference;
 
     // ignore resolving internal Reference Objects
-    if (!this.options.resolve.internal && isInternalReference) {
+    if (this.keepReference(referencingElement, isInternalReference)) {
       this.markSkipped(referencingElement, false);
       // skip traversing this reference element
       return false;
@@ -717,11 +744,17 @@ class OpenAPI3_0DereferenceVisitor {
         });
       }
 
+      const circularURI =
+        this.options.resolve.internal ||
+        this.options.dereference.strategyOpts['openapi-3-0']?.internalScope === 'entry'
+          ? undefined
+          : toCircularReferenceURI(this.reference, reference, $refBaseURI);
+
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {
           type: 'reference',
           uri: reference.uri,
-          $ref: toValue(referencingElement.$ref),
+          $ref: circularURI ?? toValue(referencingElement.$ref),
         });
         const replacer =
           this.options.dereference.strategyOpts['openapi-3-0']?.circularReplacer ??
@@ -731,6 +764,14 @@ class OpenAPI3_0DereferenceVisitor {
         link.replaceWith(replacement, mutationReplacer);
 
         return !parent ? replacement : false;
+      }
+
+      // leave the circular reference in place, pointing where it can still be resolved
+      if (circularURI !== undefined) {
+        referencingElement.set('$ref', circularURI);
+        markFinalReference(referencingElement);
+        this.indirections.pop();
+        return false;
       }
     }
 
@@ -851,6 +892,11 @@ class OpenAPI3_0DereferenceVisitor {
       return false;
     }
 
+    // a reference left by `resolve.internal: false` stays as it is
+    if (isFinalReference(referencingElement)) {
+      return undefined;
+    }
+
     // skip referencing element another visitor deliberately left unresolved
     if (this.skippedReferences.has(referencingElement)) {
       return undefined;
@@ -863,7 +909,7 @@ class OpenAPI3_0DereferenceVisitor {
     const isExternalReference = !isInternalReference;
 
     // ignore resolving internal Path Item Objects
-    if (!this.options.resolve.internal && isInternalReference) {
+    if (this.keepReference(referencingElement, isInternalReference)) {
       this.markSkipped(referencingElement, false);
       // skip traversing this Path Item element but traverse all it's child elements
       return undefined;
@@ -1087,6 +1133,9 @@ class OpenAPI3_0DereferenceVisitor {
         mergedElement.content.push(item);
       });
       mergedElement.remove('$ref');
+      if (isFinalReference(referencedElement)) {
+        mergedElement.set('$ref', toValue(referencedElement.get('$ref')));
+      }
 
       // annotate referenced element with info about original referencing element
       mergedElement.setMetaProperty('ref-fields', {
@@ -1162,7 +1211,7 @@ class OpenAPI3_0DereferenceVisitor {
       const isExternalReference = !isInternalReference;
 
       // ignore resolving internal Operation Object reference
-      if (!this.options.resolve.internal && isInternalReference) {
+      if (this.keepReference(linkElement, isInternalReference)) {
         this.markSkippedInEntryScope(linkElement, false);
         // skip traversing this Link element but traverse all it's child elements
         return undefined;
@@ -1287,7 +1336,7 @@ class OpenAPI3_0DereferenceVisitor {
     const isExternalReference = !isInternalReference;
 
     // ignore resolving external Example Objects
-    if (!this.options.resolve.internal && isInternalReference) {
+    if (this.keepReference(exampleElement, isInternalReference)) {
       this.markSkippedInEntryScope(exampleElement, false);
       // skip traversing this Example element but traverse all it's child elements
       return undefined;

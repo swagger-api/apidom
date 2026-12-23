@@ -17,6 +17,12 @@ import { URIFragmentIdentifier } from '@swagger-api/apidom-json-pointer/modern';
 
 import MaximumResolveDepthError from '../../../errors/MaximumResolveDepthError.ts';
 import * as url from '../../../util/url.ts';
+import {
+  isEntryDocument,
+  toCircularReferenceURI,
+  markFinalReference,
+  isFinalReference,
+} from '../../util.ts';
 import parse from '../../../parse/index.ts';
 import Reference from '../../../Reference.ts';
 import ReferenceSet from '../../../ReferenceSet.ts';
@@ -43,6 +49,7 @@ const visitAsync = visit[Symbol.for('nodejs.util.promisify.custom')];
 export interface ApiDOMDereferenceVisitorOptions {
   readonly reference: Reference;
   readonly options: ReferenceOptions;
+  readonly ancestors?: Set<Element>;
 }
 
 /**
@@ -53,9 +60,15 @@ class ApiDOMDereferenceVisitor {
 
   protected readonly options: ReferenceOptions;
 
-  constructor({ reference, options }: ApiDOMDereferenceVisitorOptions) {
+  /**
+   * Elements being traversed by the outer visitors, used to detect circular references.
+   */
+  protected readonly ancestors: Set<Element>;
+
+  constructor({ reference, options, ancestors = new Set() }: ApiDOMDereferenceVisitorOptions) {
     this.reference = reference;
     this.options = options;
+    this.ancestors = ancestors;
   }
 
   protected handleDereferenceError(error: unknown, refEl: Element) {
@@ -119,6 +132,11 @@ class ApiDOMDereferenceVisitor {
     path: (string | number)[],
     ancestors: [Element | Element[]],
   ) {
+    // a reference left by `resolve.internal: false` stays as it is
+    if (isFinalReference(refElement)) {
+      return false;
+    }
+
     const refURI = toValue(refElement);
     const refNormalizedURI = refURI.includes('#') ? refURI : `#${refURI}`;
     const retrievalURI = this.toBaseURI(refNormalizedURI);
@@ -126,7 +144,8 @@ class ApiDOMDereferenceVisitor {
     const isExternalReference = !isInternalReference;
 
     // ignore resolving internal RefElements
-    if (!this.options.resolve.internal && isInternalReference) {
+    if (!this.options.resolve.internal && isInternalReference && isEntryDocument(this.reference)) {
+      markFinalReference(refElement);
       // skip traversing this ref element
       return false;
     }
@@ -169,9 +188,38 @@ class ApiDOMDereferenceVisitor {
       return this.handleDereferenceError(error, refElement);
     }
 
-    if (isExternalReference) {
+    const lineage = new Set<Element>([
+      ...this.ancestors,
+      ...[...ancestors, parent].filter(isElement),
+    ]);
+
+    // a circular reference reaching outside the entry document is left in place, but rewritten
+    if (!this.options.resolve.internal && lineage.has(referencedElement)) {
+      const circularURI = toCircularReferenceURI(this.reference, reference, refBaseURI);
+
+      if (circularURI !== undefined) {
+        // rewritten in place, as the RefElement itself stays in the result
+        // @ts-ignore
+        refElement.content = circularURI; // eslint-disable-line no-param-reassign
+        markFinalReference(refElement);
+        return false;
+      }
+    }
+
+    /**
+     * With `resolve.internal: false`, references internal to an imported document are resolved,
+     * so the fragments of that document have to be traversed as well.
+     */
+    if (
+      isExternalReference ||
+      (!this.options.resolve.internal && !isEntryDocument(this.reference))
+    ) {
       // dive deep into the fragment
-      const visitor = new ApiDOMDereferenceVisitor({ reference, options: this.options });
+      const visitor = new ApiDOMDereferenceVisitor({
+        reference,
+        options: this.options,
+        ancestors: lineage,
+      });
       referencedElement = await visitAsync(referencedElement, visitor);
     }
 

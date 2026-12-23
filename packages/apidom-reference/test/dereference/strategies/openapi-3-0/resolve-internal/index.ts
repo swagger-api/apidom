@@ -1,7 +1,9 @@
-import { mediaTypes } from '@swagger-api/apidom-ns-openapi-3-0';
+import { mediaTypes, ReferenceElement } from '@swagger-api/apidom-ns-openapi-3-0';
 
 import {
   specifyResolveInternal,
+  specifyResolveInternalReplacement,
+  specifyResolveInternalExamples,
   specifyResolveInternalPathItems,
   specifyResolveInternalReferenceObjects,
 } from '../../../resolve-internal.ts';
@@ -22,6 +24,11 @@ describe('dereference', function () {
         };
 
         specifyResolveInternal(options);
+        specifyResolveInternalReplacement({
+          ...options,
+          createReference: ($ref) => new ReferenceElement({ $ref }),
+        });
+        specifyResolveInternalExamples({ mediaType: options.mediaType, openapi: '3.0.3' });
         specifyResolveInternalPathItems({ mediaType: options.mediaType, openapi: '3.0.3' });
         specifyResolveInternalReferenceObjects({ mediaType: options.mediaType, openapi: '3.0.3' });
       });

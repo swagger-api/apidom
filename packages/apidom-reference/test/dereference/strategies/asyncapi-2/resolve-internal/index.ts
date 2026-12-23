@@ -1,8 +1,9 @@
 import { assert } from 'chai';
-import { mediaTypes } from '@swagger-api/apidom-ns-asyncapi-2';
+import { mediaTypes, ReferenceElement } from '@swagger-api/apidom-ns-asyncapi-2';
 
 import {
   specifyResolveInternal,
+  specifyResolveInternalReplacement,
   specifyResolveInternalMessages,
   dereferenceDocuments,
   baseURI,
@@ -24,6 +25,10 @@ describe('dereference', function () {
         };
 
         specifyResolveInternal(options);
+        specifyResolveInternalReplacement({
+          ...options,
+          createReference: ($ref) => new ReferenceElement({ $ref }),
+        });
         specifyResolveInternalMessages({ mediaType: options.mediaType, asyncapi: '2.6.0' });
 
         (['ignore', 'replace'] as const).forEach((circular) => {

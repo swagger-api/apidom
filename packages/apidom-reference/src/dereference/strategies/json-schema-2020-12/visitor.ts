@@ -42,6 +42,7 @@ import {
   AncestorLineage,
   isEntryDocument,
   toCircularReferenceURI,
+  markCircularReplacement,
   hasSchemaBaseURI,
   markFinalReference,
   isFinalReference,
@@ -587,7 +588,7 @@ class JSONSchema2020_12DereferenceVisitor {
         const replacer =
           this.options.dereference.strategyOpts['json-schema-2020-12']?.circularReplacer ??
           this.options.dereference.circularReplacer;
-        const replacement = replacer(refElement);
+        const replacement = markCircularReplacement(replacer(refElement), circularURI);
 
         link.replaceWith(replacement, mutationReplacer);
 

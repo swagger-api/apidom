@@ -20,6 +20,7 @@ import * as url from '../../../util/url.ts';
 import {
   isEntryDocument,
   toCircularReferenceURI,
+  markCircularReplacement,
   markFinalReference,
   isFinalReference,
 } from '../../util.ts';
@@ -188,13 +189,31 @@ class ApiDOMDereferenceVisitor {
       return this.handleDereferenceError(error, refElement);
     }
 
+    /**
+     * When path is used, it references the given property of the referenced element. It is selected
+     * before detecting cycles, as the reference is circular only if that property contains it.
+     */
+    const referencedElementPath: string = toValue(refElement.path);
+    let selectedItems: Element[] = [];
+    if (referencedElementPath !== 'element' && isElement(referencedElement)) {
+      const property = (referencedElement as any)[referencedElementPath];
+      // `content` may hold an array, whose items stay the same while the wrapping element doesn't
+      selectedItems = Array.isArray(property) ? property : [];
+      referencedElement = refract(property);
+    }
+
     const lineage = new Set<Element>([
       ...this.ancestors,
       ...[...ancestors, parent].filter(isElement),
     ]);
 
     // a circular reference reaching outside the entry document is left in place, but rewritten
-    if (!this.options.resolve.internal && lineage.has(referencedElement)) {
+    if (
+      !this.options.resolve.internal &&
+      [referencedElement as Element, ...selectedItems].some(
+        (element) => element === refElement || lineage.has(element),
+      )
+    ) {
       const circularURI = toCircularReferenceURI(
         this.reference,
         reference,
@@ -210,16 +229,17 @@ class ApiDOMDereferenceVisitor {
         }
 
         if (this.options.dereference.circular === 'replace') {
-          const circularRefElement = new RefElement(referencedElement.id, {
+          const circularRefElement = new RefElement((referencedElement as Element).id, {
             type: 'element',
             uri: reference.uri,
             $ref: circularURI,
           });
+          circularRefElement.path = referencedElementPath;
           markFinalReference(circularRefElement, 'circular');
           const replacer =
             this.options.dereference.strategyOpts.apidom?.circularReplacer ??
             this.options.dereference.circularReplacer;
-          const replacement = replacer(circularRefElement);
+          const replacement = markCircularReplacement(replacer(circularRefElement), circularURI);
 
           if (isMemberElement(parent)) {
             parent.value = replacement; // eslint-disable-line no-param-reassign
@@ -253,14 +273,6 @@ class ApiDOMDereferenceVisitor {
         ancestors: lineage,
       });
       referencedElement = await visitAsync(referencedElement, visitor);
-    }
-
-    /**
-     * When path is used, it references the given property of the referenced element
-     */
-    const referencedElementPath: string = toValue(refElement.path);
-    if (referencedElementPath !== 'element' && isElement(referencedElement)) {
-      referencedElement = refract(referencedElement[referencedElementPath]);
     }
 
     /**

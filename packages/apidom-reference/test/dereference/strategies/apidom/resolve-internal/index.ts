@@ -56,6 +56,37 @@ describe('dereference', function () {
           assert.deepEqual(actual, { external: [{ next: `${baseURI}ext.json#node` }] });
         });
 
+        const selfPath = (path: string) => {
+          const node = new ObjectElement(
+            { a: new RefElement('node', undefined, { path }) },
+            { id: 'node', description: 'x' },
+          );
+
+          return {
+            'root.json': namespace.toRefract(
+              new ObjectElement({
+                external: new ArrayElement([new RefElement('./ext.json#node')]),
+              }),
+            ),
+            'ext.json': namespace.toRefract(new ObjectElement({ node })),
+          };
+        };
+
+        specify('should resolve a RefElement to its own metadata', async function () {
+          const actual = await dereferenceDocuments(selfPath('meta'), {
+            mediaType,
+            circular: 'error',
+          });
+
+          assert.deepEqual(actual, { external: [{ a: { id: 'node', description: 'x' } }] });
+        });
+
+        specify('should detect a cycle through the content of an element', async function () {
+          const actual = await dereferenceDocuments(selfPath('content'), { mediaType });
+
+          assert.include(JSON.stringify(actual), `${baseURI}ext.json#node`);
+        });
+
         const recursive = () => ({
           'root.json': namespace.toRefract(
             new ObjectElement({

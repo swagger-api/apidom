@@ -11,11 +11,18 @@ export interface DereferenceDocumentsOptions {
   readonly mediaType: string;
   readonly circular?: 'ignore' | 'replace' | 'error';
   readonly internal?: boolean;
+  readonly circularReplacer?: (refElement: RefElement) => unknown;
 }
 
 const toOptions = (
   documents: Documents,
-  { mediaType, circular = 'ignore', internal = false }: DereferenceDocumentsOptions,
+  {
+    mediaType,
+    circular = 'ignore',
+    internal = false,
+    circularReplacer = (refElement: RefElement) =>
+      new ObjectElement({ $ref: toValue(refElement.meta.get('$ref')) }),
+  }: DereferenceDocumentsOptions,
 ): any => {
   const memoryResolver: any = {
     name: 'memory',
@@ -29,8 +36,7 @@ const toOptions = (
     resolve: { internal, resolvers: [memoryResolver], baseURI: `${baseURI}root.json` },
     dereference: {
       circular,
-      circularReplacer: (refElement: RefElement) =>
-        new ObjectElement({ $ref: toValue(refElement.meta.get('$ref')) }),
+      circularReplacer,
     },
   };
 };
@@ -536,5 +542,105 @@ export const specifyResolveInternalIdentifiers = ({
       type: 'object',
       properties: { back: ref('Imported', `${baseURI}root.json`) },
     });
+  });
+};
+
+/**
+ * Behavior of `resolve.internal: false` for Example Objects, shared by the OpenAPI 3.x strategies.
+ */
+export const specifyResolveInternalExamples = ({
+  mediaType,
+  openapi,
+}: {
+  readonly mediaType: string;
+  readonly openapi: string;
+}) => {
+  const document = (components: Record<string, unknown>) => ({
+    openapi,
+    info: { title: 't', version: '1' },
+    components,
+  });
+  const response = (example: unknown) => ({
+    description: 'ok',
+    content: { 'application/json': { examples: { example } } },
+  });
+  const documents = () => ({
+    'root.json': document({
+      responses: { External: { $ref: './ext.json#/components/responses/Response' } },
+    }),
+    'ext.json': document({ responses: { Response: response({ externalValue: '#' }) } }),
+  });
+  const rewritten = { externalValue: `${baseURI}ext.json#` };
+
+  specify('should point a self-referencing externalValue at its document', async function () {
+    const actual = await dereferenceDocuments(documents(), { mediaType });
+
+    assert.deepEqual(actual.components.responses.External, response(rewritten));
+  });
+
+  specify('should keep it rewritten in a later pass', async function () {
+    const [first, again] = await dereferenceDocumentsTwice(
+      documents(),
+      { mediaType },
+      { internal: true },
+    );
+
+    assert.deepEqual(again, first);
+  });
+
+  specify(
+    'should throw on a self-referencing externalValue when circular is error',
+    async function () {
+      try {
+        await dereferenceDocuments(documents(), { mediaType, circular: 'error' });
+        assert.fail('should throw DereferenceError');
+      } catch (error: any) {
+        assert.strictEqual(error.cause.cause.message, 'Circular reference detected');
+      }
+    },
+  );
+
+  specify('should pass a self-referencing externalValue to circularReplacer', async function () {
+    const actual = await dereferenceDocuments(documents(), { mediaType, circular: 'replace' });
+
+    assert.deepEqual(
+      actual.components.responses.External,
+      response({ $ref: `${baseURI}ext.json#` }),
+    );
+  });
+};
+
+/**
+ * A reference returned by `circularReplacer` is not followed by a later pass.
+ */
+export const specifyResolveInternalReplacement = ({
+  mediaType,
+  document,
+  location,
+  createReference,
+}: SpecifyResolveInternalOptions & { readonly createReference: ($ref: string) => unknown }) => {
+  const ref = (file = '') => ({ $ref: `${file}#/${location.join('/')}/Node` });
+
+  [false, true].forEach((internal) => {
+    specify(
+      `should not follow a replacement in a later pass with internal ${internal}`,
+      async function () {
+        const [first, again] = await dereferenceDocumentsTwice(
+          {
+            'root.json': document({ External: ref('./ext.json') }),
+            'ext.json': document({ Node: { type: 'object', properties: { next: ref() } } }),
+          },
+          {
+            mediaType,
+            circular: 'replace',
+            circularReplacer: (refElement: RefElement) =>
+              createReference(toValue(refElement.meta.get('$ref')) as string),
+          },
+          { internal },
+        );
+
+        assert.deepEqual(again, first);
+      },
+    );
   });
 };

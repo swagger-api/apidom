@@ -37,6 +37,7 @@ import {
   AncestorLineage,
   isEntryDocument,
   toCircularReferenceURI,
+  markCircularReplacement,
   markFinalReference,
   isFinalReference,
 } from '../../util.ts';
@@ -744,7 +745,7 @@ class OpenAPI2DereferenceVisitor {
         const replacer =
           this.options.dereference.strategyOpts['openapi-2']?.circularReplacer ??
           this.options.dereference.circularReplacer;
-        const replacement = replacer(refElement);
+        const replacement = markCircularReplacement(replacer(refElement), circularURI);
 
         link.replaceWith(replacement, mutationReplacer);
 
@@ -1033,7 +1034,7 @@ class OpenAPI2DereferenceVisitor {
         const replacer =
           this.options.dereference.strategyOpts['openapi-2']?.circularReplacer ??
           this.options.dereference.circularReplacer;
-        const replacement = replacer(refElement);
+        const replacement = markCircularReplacement(replacer(refElement), circularURI);
 
         link.replaceWith(replacement, mutationReplacer);
 
@@ -1348,7 +1349,7 @@ class OpenAPI2DereferenceVisitor {
         const replacer =
           this.options.dereference.strategyOpts['openapi-2']?.circularReplacer ??
           this.options.dereference.circularReplacer;
-        const replacement = replacer(refElement);
+        const replacement = markCircularReplacement(replacer(refElement), circularURI);
 
         link.replaceWith(replacement, mutationReplacer);
 

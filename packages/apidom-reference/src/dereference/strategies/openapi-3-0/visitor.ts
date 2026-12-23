@@ -44,6 +44,7 @@ import {
   AncestorLineage,
   isEntryDocument,
   toCircularReferenceURI,
+  markCircularReplacement,
   markFinalReference,
   isFinalReference,
 } from '../../util.ts';
@@ -763,7 +764,7 @@ class OpenAPI3_0DereferenceVisitor {
         const replacer =
           this.options.dereference.strategyOpts['openapi-3-0']?.circularReplacer ??
           this.options.dereference.circularReplacer;
-        const replacement = replacer(refElement);
+        const replacement = markCircularReplacement(replacer(refElement), circularURI);
 
         link.replaceWith(replacement, mutationReplacer);
 
@@ -1050,7 +1051,7 @@ class OpenAPI3_0DereferenceVisitor {
         const replacer =
           this.options.dereference.strategyOpts['openapi-3-0']?.circularReplacer ??
           this.options.dereference.circularReplacer;
-        const replacement = replacer(refElement);
+        const replacement = markCircularReplacement(replacer(refElement), circularURI);
 
         link.replaceWith(replacement, mutationReplacer);
 
@@ -1335,6 +1336,11 @@ class OpenAPI3_0DereferenceVisitor {
       return undefined;
     }
 
+    // a reference left by `resolve.internal: false` stays as it is
+    if (isFinalReference(exampleElement, this.options)) {
+      return undefined;
+    }
+
     // ignore ExampleElement without externalValue field
     if (!isStringElement(exampleElement.externalValue)) {
       return undefined;
@@ -1367,6 +1373,40 @@ class OpenAPI3_0DereferenceVisitor {
     if (!this.options.resolve.external && isExternalReference) {
       this.markSkippedInEntryScope(exampleElement, true);
       // skip traversing this Example element but traverse all it's child elements
+      return undefined;
+    }
+
+    /**
+     * With `resolve.internal: false`, an imported document naming itself as the external value
+     * would be transcluded into itself.
+     */
+    if (!this.options.resolve.internal && isInternalReference) {
+      this.reference.refSet!.circular = true;
+
+      if (this.options.dereference.circular === 'error') {
+        const error = new ApiDOMError('Circular reference detected');
+        return this.handleDereferenceError(error, exampleElement);
+      }
+
+      const circularURI = url.resolve(this.reference.uri, toValue(exampleElement.externalValue));
+
+      if (this.options.dereference.circular === 'replace') {
+        const refElement = new RefElement(
+          identityManager.identify(this.reference.value.result as Element),
+          { type: 'example', uri: this.reference.uri, $ref: circularURI },
+        );
+        const replacer =
+          this.options.dereference.strategyOpts['openapi-3-0']?.circularReplacer ??
+          this.options.dereference.circularReplacer;
+        const replacement = markCircularReplacement(replacer(refElement), circularURI);
+
+        link.replaceWith(replacement as Element, mutationReplacer);
+
+        return !parent ? (replacement as Element) : false;
+      }
+
+      exampleElement.set('externalValue', circularURI);
+      markFinalReference(exampleElement, 'circular');
       return undefined;
     }
 

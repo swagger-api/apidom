@@ -1,4 +1,10 @@
-import { Element, isElement, toValue } from '@swagger-api/apidom-core';
+import {
+  Element,
+  isElement,
+  isObjectElement,
+  isRefElement,
+  toValue,
+} from '@swagger-api/apidom-core';
 
 import * as url from '../util/url.ts';
 import type Reference from '../Reference.ts';
@@ -94,4 +100,26 @@ export const isFinalReference = (element: Element, options: ReferenceOptions): b
   const reason = element.meta.get('ref-final');
 
   return reason !== undefined && (!options.resolve.internal || toValue(reason) === 'circular');
+};
+
+/**
+ * Marks what `circularReplacer` returned for a rewritten circular reference, when it still is that
+ * reference, so that a later pass doesn't follow it.
+ * @public
+ */
+export const markCircularReplacement = <T>(replacement: T, circularURI?: string): T => {
+  if (circularURI === undefined || !isElement(replacement)) return replacement;
+
+  let replacementURI: unknown;
+  if (isRefElement(replacement)) {
+    replacementURI = toValue(replacement);
+  } else if (isObjectElement(replacement)) {
+    replacementURI = toValue(replacement.get('$ref'));
+  }
+
+  if (replacementURI === circularURI) {
+    markFinalReference(replacement, 'circular');
+  }
+
+  return replacement;
 };

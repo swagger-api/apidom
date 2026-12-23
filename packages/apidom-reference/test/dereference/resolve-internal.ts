@@ -333,6 +333,47 @@ export const specifyResolveInternalPathItems = ({
 };
 
 /**
+ * Behavior of `resolve.internal: false` for Message Objects, shared by the AsyncAPI strategies.
+ */
+export const specifyResolveInternalMessages = ({
+  mediaType,
+  asyncapi,
+}: {
+  readonly mediaType: string;
+  readonly asyncapi: string;
+}) => {
+  const document = (components: Record<string, unknown>) => ({
+    asyncapi,
+    info: { title: 't', version: '1' },
+    channels: {},
+    components,
+  });
+
+  specify('should resolve local references in an imported message', async function () {
+    const actual = await dereferenceDocuments(
+      {
+        'root.json': document({
+          messages: { External: { $ref: './ext.json#/components/messages/Alias' } },
+        }),
+        'ext.json': document({
+          messages: {
+            Alias: { $ref: '#/components/messages/Message' },
+            Message: { payload: { $ref: '#/components/schemas/Payload' } },
+          },
+          schemas: { Payload: { type: 'string' } },
+        }),
+      },
+      { mediaType },
+    );
+    assertLocalRefsResolve(actual);
+
+    assert.deepEqual(actual.components.messages, {
+      External: { payload: { type: 'string' } },
+    });
+  });
+};
+
+/**
  * Behavior of local `$id` and `$anchor` references inside imported JSON Schema 2020-12 schemas.
  */
 export const specifyResolveInternalIdentifiers = ({

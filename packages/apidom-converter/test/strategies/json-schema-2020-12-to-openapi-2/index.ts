@@ -9,7 +9,7 @@ import {
 } from '@swagger-api/apidom-core';
 import { mediaTypes as openAPI2MediaTypes } from '@swagger-api/apidom-ns-openapi-2';
 import { mediaTypes as openAPI30MediaTypes } from '@swagger-api/apidom-ns-openapi-3-0';
-import { File, parse } from '@swagger-api/apidom-reference';
+import { File, dereferenceApiDOM, parse } from '@swagger-api/apidom-reference';
 
 import convert, { ConvertError, convertApiDOM } from '../../../src/index.ts';
 import defaultOptions from '../../../src/options/index.ts';
@@ -220,6 +220,48 @@ describe('converter', function () {
           const parseResult = await convertFixture(fixture);
 
           assert.include(codes(parseResult), 'circular-reference');
+        });
+
+        specify(
+          'should produce a serializable document under circular "ignore"',
+          async function () {
+            const result: any = await convertFixture(fixture);
+            const serialized = JSON.parse(JSON.stringify(toValue(result.api)));
+
+            assert.include(
+              result.annotations.map((annotation: any) => toValue(annotation)),
+              `The reference "${path.join(fixtures, 'circular', 'node.json')}#/Node" is circular and points to the original document, which has not been converted`,
+            );
+            assert.deepEqual(serialized.definitions.Node.properties.next, {
+              $ref: `${path.join(fixtures, 'circular', 'node.json')}#/Node`,
+            });
+          },
+        );
+
+        [false, true].forEach((internal) => {
+          specify(
+            `should not expand the cycle in a later pass when internal is ${internal}`,
+            async function () {
+              const result: any = await convertFixture(fixture);
+              const first = JSON.stringify(toValue(result.api));
+              const again = await dereferenceApiDOM(result.api, {
+                parse: { mediaType: target },
+                resolve: { baseURI: path.join(fixtures, fixture), internal },
+                dereference: { strategyOpts: { 'openapi-2': { internalScope: 'entry' } } },
+              });
+
+              assert.strictEqual(JSON.stringify(toValue(again)), first);
+            },
+          );
+        });
+
+        specify('should point a cycle through the entry document at it', async function () {
+          const result: any = await convertFixture(path.join('circular', 'back-entry.json'));
+          const serialized = JSON.parse(JSON.stringify(toValue(result.api)));
+
+          assert.deepEqual(serialized.definitions.Root.properties.back, {
+            $ref: '#/definitions/Root',
+          });
         });
 
         specify('should replace the cycle under circular "replace"', async function () {

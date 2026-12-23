@@ -3,6 +3,7 @@ import { mediaTypes, JSONReferenceElement } from '@swagger-api/apidom-ns-openapi
 
 import {
   specifyResolveInternal,
+  specifyResolveInternalEntryScope,
   specifyResolveInternalReplacement,
   dereferenceDocuments,
   assertLocalRefsResolve,
@@ -27,6 +28,10 @@ describe('dereference', function () {
         specifyResolveInternalReplacement({
           ...options,
           createReference: ($ref) => new JSONReferenceElement({ $ref }),
+        });
+
+        context('and internalScope is entry', function () {
+          specifyResolveInternalEntryScope({ ...options, strategy: 'openapi-2' });
         });
 
         specify('should resolve local references in an imported Path Item', async function () {

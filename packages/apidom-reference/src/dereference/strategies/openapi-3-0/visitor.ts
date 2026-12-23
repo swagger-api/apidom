@@ -745,15 +745,13 @@ class OpenAPI3_0DereferenceVisitor {
         });
       }
 
-      const circularURI =
-        this.options.resolve.internal ||
-        this.options.dereference.strategyOpts['openapi-3-0']?.internalScope === 'entry'
-          ? undefined
-          : toCircularReferenceURI(
-              this.reference,
-              reference,
-              url.resolve(this.reference.uri, toValue(referencingElement.$ref)),
-            );
+      const circularURI = this.options.resolve.internal
+        ? undefined
+        : toCircularReferenceURI(
+            this.reference,
+            reference,
+            url.resolve(this.reference.uri, toValue(referencingElement.$ref)),
+          );
 
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {
@@ -1032,15 +1030,13 @@ class OpenAPI3_0DereferenceVisitor {
         });
       }
 
-      const circularURI =
-        this.options.resolve.internal ||
-        this.options.dereference.strategyOpts['openapi-3-0']?.internalScope === 'entry'
-          ? undefined
-          : toCircularReferenceURI(
-              this.reference,
-              reference,
-              url.resolve(this.reference.uri, toValue(referencingElement.$ref)),
-            );
+      const circularURI = this.options.resolve.internal
+        ? undefined
+        : toCircularReferenceURI(
+            this.reference,
+            reference,
+            url.resolve(this.reference.uri, toValue(referencingElement.$ref)),
+          );
 
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {

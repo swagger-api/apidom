@@ -223,6 +223,21 @@ const checkInternalRefs = (
     forEachMappingRef(owner, (value, _replace, mappingValue) => check(value, mappingValue));
   });
 
+/**
+ * Under `circular: 'ignore'` the dereference leaves a circular reference into another document as a
+ * `$ref` to that document, marked with `ref-final`. The converter has not converted the target.
+ */
+const checkCircularRef = (element: Element, warnings: Warnings): void => {
+  if (!isObjectElement(element) || toValue(element.meta.get('ref-final')) !== 'circular') return;
+  const ref = element.get('$ref');
+  if (!isStringElement(ref)) return;
+  warnings.add(
+    ref,
+    'circular-reference',
+    `The reference "${toValue(ref)}" is circular and points to the original document, which has not been converted`,
+  );
+};
+
 export interface PostPassOptions {
   readonly entryURI: string;
   readonly targetMediaType: string;
@@ -267,6 +282,7 @@ const postPass = (
     options.entryURI,
     (element) => {
       checkInternalRefs(element, api, warnings, profile);
+      if (options.circular === 'ignore') checkCircularRef(element, warnings);
       unmarkStash(element);
       element.meta.remove(SOURCE_META);
       element.meta.remove(REF_SPLIT_META);

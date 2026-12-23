@@ -725,11 +725,9 @@ class OpenAPI2DereferenceVisitor {
         });
       }
 
-      const circularURI =
-        this.options.resolve.internal ||
-        this.options.dereference.strategyOpts['openapi-2']?.internalScope === 'entry'
-          ? undefined
-          : toCircularReferenceURI(this.reference, reference, $refBaseURI);
+      const circularURI = this.options.resolve.internal
+        ? undefined
+        : toCircularReferenceURI(this.reference, reference, $refBaseURI);
 
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {
@@ -1010,11 +1008,9 @@ class OpenAPI2DereferenceVisitor {
         });
       }
 
-      const circularURI =
-        this.options.resolve.internal ||
-        this.options.dereference.strategyOpts['openapi-2']?.internalScope === 'entry'
-          ? undefined
-          : toCircularReferenceURI(this.reference, reference, $refBaseURI);
+      const circularURI = this.options.resolve.internal
+        ? undefined
+        : toCircularReferenceURI(this.reference, reference, $refBaseURI);
 
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {
@@ -1321,11 +1317,9 @@ class OpenAPI2DereferenceVisitor {
         });
       }
 
-      const circularURI =
-        this.options.resolve.internal ||
-        this.options.dereference.strategyOpts['openapi-2']?.internalScope === 'entry'
-          ? undefined
-          : toCircularReferenceURI(this.reference, reference, $refBaseURI);
+      const circularURI = this.options.resolve.internal
+        ? undefined
+        : toCircularReferenceURI(this.reference, reference, $refBaseURI);
 
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {

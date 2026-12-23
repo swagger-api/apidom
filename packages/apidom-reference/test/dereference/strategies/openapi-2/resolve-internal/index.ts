@@ -3,6 +3,7 @@ import { mediaTypes } from '@swagger-api/apidom-ns-openapi-2';
 
 import {
   specifyResolveInternal,
+  specifyResolveInternalEntryScope,
   dereferenceDocuments,
   assertLocalRefsResolve,
 } from '../../../resolve-internal.ts';
@@ -23,6 +24,10 @@ describe('dereference', function () {
         };
 
         specifyResolveInternal(options);
+
+        context('and internalScope is entry', function () {
+          specifyResolveInternalEntryScope({ ...options, strategy: 'openapi-2' });
+        });
 
         specify('should resolve local references in an imported Path Item', async function () {
           const info = { title: 't', version: '1' };

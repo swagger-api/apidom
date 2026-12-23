@@ -11,11 +11,17 @@ export interface DereferenceDocumentsOptions {
   readonly mediaType: string;
   readonly circular?: 'ignore' | 'replace';
   readonly internal?: boolean;
+  readonly strategyOpts?: Record<string, unknown>;
 }
 
 const toOptions = (
   documents: Documents,
-  { mediaType, circular = 'ignore', internal = false }: DereferenceDocumentsOptions,
+  {
+    mediaType,
+    circular = 'ignore',
+    internal = false,
+    strategyOpts = {},
+  }: DereferenceDocumentsOptions,
 ): any => {
   const memoryResolver: any = {
     name: 'memory',
@@ -29,6 +35,7 @@ const toOptions = (
     resolve: { internal, resolvers: [memoryResolver], baseURI: `${baseURI}root.json` },
     dereference: {
       circular,
+      strategyOpts,
       circularReplacer: (refElement: RefElement) =>
         new ObjectElement({ $ref: toValue(refElement.meta.get('$ref')) }),
     },
@@ -437,6 +444,88 @@ export const specifyResolveInternalMessages = ({
     assert.deepEqual(actual.components.messages, {
       External: { payload: { type: 'string' } },
     });
+  });
+};
+
+/**
+ * Behavior of `resolve.internal: false` with `internalScope: 'entry'`, shared by the OpenAPI 2.0
+ * and 3.0 strategies.
+ */
+export const specifyResolveInternalEntryScope = ({
+  mediaType,
+  document,
+  location,
+  strategy,
+}: SpecifyResolveInternalOptions & { readonly strategy: string }) => {
+  const ref = (name: string, file = '') => ({ $ref: `${file}#/${location.join('/')}/${name}` });
+  const object = (properties: Record<string, unknown>) => ({ type: 'object', properties });
+  const strategyOpts = { [strategy]: { internalScope: 'entry' } };
+  const schemasOf = (value: any) => location.reduce((acc, token) => acc[token], value);
+  const recursive = {
+    'root.json': document({ External: ref('Node', './ext.json') }),
+    'ext.json': document({ Node: object({ next: ref('Node') }) }),
+  };
+  const cut = (name: string) => ref(name, `${baseURI}ext.json`);
+
+  (['ignore', 'replace'] as const).forEach((circular) => {
+    context(`and circular is ${circular}`, function () {
+      specify('should point a recursive imported schema at its document', async function () {
+        const actual = await dereferenceDocuments(recursive, {
+          mediaType,
+          circular,
+          strategyOpts,
+        });
+
+        assert.deepEqual(schemasOf(actual), { External: object({ next: cut('Node') }) });
+      });
+
+      specify('should handle mutually recursive imported schemas', async function () {
+        const actual = await dereferenceDocuments(
+          {
+            'root.json': document({
+              First: ref('A', './ext.json'),
+              Second: ref('B', './ext.json'),
+            }),
+            'ext.json': document({ A: object({ b: ref('B') }), B: object({ a: ref('A') }) }),
+          },
+          { mediaType, circular, strategyOpts },
+        );
+
+        assert.deepEqual(schemasOf(actual), {
+          First: object({ b: object({ a: cut('A') }) }),
+          Second: object({ a: cut('A') }),
+        });
+      });
+    });
+  });
+
+  specify('should keep a reference back into the entry document as written', async function () {
+    const actual = await dereferenceDocuments(
+      {
+        'root.json': document({ A: ref('B', './ext.json') }),
+        'ext.json': document({ B: object({ back: ref('A', './root.json'), self: ref('B') }) }),
+      },
+      { mediaType, strategyOpts },
+    );
+
+    assert.deepEqual(schemasOf(actual), {
+      A: object({ back: ref('A', './root.json'), self: cut('B') }),
+    });
+  });
+
+  [false, true].forEach((internal) => {
+    specify(
+      `should not expand a rewritten reference in a later pass when internal is ${internal}`,
+      async function () {
+        const [first, second] = await dereferenceDocumentsTwice(
+          recursive,
+          { mediaType, strategyOpts },
+          { internal },
+        );
+
+        assert.deepEqual(second, first);
+      },
+    );
   });
 };
 

@@ -228,6 +228,10 @@ describe('converter', function () {
             const result: any = await convertFixture(fixture);
             const serialized = JSON.parse(JSON.stringify(toValue(result.api)));
 
+            assert.include(
+              result.annotations.map((annotation: any) => toValue(annotation)),
+              `The reference "${path.join(fixtures, 'circular', 'node.json')}#/Node" is circular and points to the original document, which has not been converted`,
+            );
             assert.deepEqual(serialized.definitions.Node.properties.next, {
               $ref: `${path.join(fixtures, 'circular', 'node.json')}#/Node`,
             });

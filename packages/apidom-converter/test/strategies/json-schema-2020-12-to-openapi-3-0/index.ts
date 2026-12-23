@@ -788,6 +788,10 @@ describe('converter', function () {
               const result: any = await convertFixture('cycle-entry.json');
               const serialized = JSON.parse(JSON.stringify(toValue(result.api)));
 
+              assert.include(
+                result.annotations.map((annotation: any) => toValue(annotation)),
+                `The reference "${path.join(fixtures, 'tree.json')}#/$defs/Node" is circular and points to the original document, which has not been converted`,
+              );
               assert.deepEqual(serialized.components.schemas.Node.properties.children.items, {
                 $ref: `${path.join(fixtures, 'tree.json')}#/$defs/Node`,
               });

@@ -42,6 +42,7 @@ import {
   AncestorLineage,
   isEntryDocument,
   toCircularReferenceURI,
+  markCircularReplacement,
   markFinalReference,
   isFinalReference,
 } from '../../util.ts';
@@ -573,7 +574,7 @@ class JSONSchema2020_12DereferenceVisitor {
             this.reference,
             reference,
             $refBaseURI,
-            toValue(referencingElement.meta.get('ancestorsSchemaIdentifiers'))?.length > 0,
+            true, // the schema can be copied under an `$id`, where a fragment would not resolve
           );
 
       if (this.options.dereference.circular === 'replace') {
@@ -585,7 +586,7 @@ class JSONSchema2020_12DereferenceVisitor {
         const replacer =
           this.options.dereference.strategyOpts['json-schema-2020-12']?.circularReplacer ??
           this.options.dereference.circularReplacer;
-        const replacement = replacer(refElement);
+        const replacement = markCircularReplacement(replacer(refElement), circularURI);
 
         link.replaceWith(replacement, mutationReplacer);
 

@@ -35,6 +35,7 @@ import {
   AncestorLineage,
   isEntryDocument,
   toCircularReferenceURI,
+  markCircularReplacement,
   markFinalReference,
   isFinalReference,
 } from '../../util.ts';
@@ -455,7 +456,11 @@ class AsyncAPI2DereferenceVisitor {
 
       const circularURI = this.options.resolve.internal
         ? undefined
-        : toCircularReferenceURI(this.reference, reference, $refBaseURI);
+        : toCircularReferenceURI(
+            this.reference,
+            reference,
+            url.resolve(this.reference.uri, toValue(referencingElement.$ref)),
+          );
 
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {
@@ -466,7 +471,7 @@ class AsyncAPI2DereferenceVisitor {
         const replacer =
           this.options.dereference.strategyOpts['asyncapi-2']?.circularReplacer ??
           this.options.dereference.circularReplacer;
-        const replacement = replacer(refElement);
+        const replacement = markCircularReplacement(replacer(refElement), circularURI);
 
         link.replaceWith(replacement, mutationReplacer);
 
@@ -711,7 +716,11 @@ class AsyncAPI2DereferenceVisitor {
 
       const circularURI = this.options.resolve.internal
         ? undefined
-        : toCircularReferenceURI(this.reference, reference, $refBaseURI);
+        : toCircularReferenceURI(
+            this.reference,
+            reference,
+            url.resolve(this.reference.uri, toValue(referencingElement.$ref)),
+          );
 
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {
@@ -722,7 +731,7 @@ class AsyncAPI2DereferenceVisitor {
         const replacer =
           this.options.dereference.strategyOpts['asyncapi-2']?.circularReplacer ??
           this.options.dereference.circularReplacer;
-        const replacement = replacer(refElement);
+        const replacement = markCircularReplacement(replacer(refElement), circularURI);
 
         link.replaceWith(replacement, mutationReplacer);
 

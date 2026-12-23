@@ -1,4 +1,10 @@
-import { Element, isElement, toValue } from '@swagger-api/apidom-core';
+import {
+  Element,
+  isElement,
+  isObjectElement,
+  isRefElement,
+  toValue,
+} from '@swagger-api/apidom-core';
 
 import * as url from '../util/url.ts';
 import type Reference from '../Reference.ts';
@@ -44,21 +50,22 @@ export const isEntryDocument = (reference: Reference): boolean =>
  * document cannot be inlined, nor kept as written: it would dangle in the result. Returns the
  * URI to write in its place, or `undefined` when the reference needs no rewriting.
  *
- * The URI is absolute, unless the target is in the entry document and the reference is not
- * resolved against a base URI of its own (`$id`), in which case the fragment is enough.
+ * The URI is absolute, unless the target is in the entry document, in which case the fragment is
+ * enough. With `keepAbsolute` it is absolute even then. Schema Objects need that: they are copied
+ * between places, and a fragment would be resolved against the `$id` of the place.
  * @public
  */
 export const toCircularReferenceURI = (
   current: Reference,
   target: Reference,
   targetURI: string,
-  hasBaseURI = false,
+  keepAbsolute = false,
 ): string | undefined => {
   if (isEntryDocument(current) && isEntryDocument(target)) return undefined;
 
   const isEntryTarget = url.stripHash(targetURI) === url.stripHash(current.refSet!.rootRef!.uri);
 
-  return isEntryTarget && !hasBaseURI ? url.getHash(targetURI) : targetURI;
+  return isEntryTarget && !keepAbsolute ? url.getHash(targetURI) : targetURI;
 };
 
 /**
@@ -87,4 +94,26 @@ export const isFinalReference = (element: Element, options: ReferenceOptions): b
   const reason = element.meta.get('ref-final');
 
   return reason !== undefined && (!options.resolve.internal || toValue(reason) === 'circular');
+};
+
+/**
+ * Marks what `circularReplacer` returned for a rewritten circular reference, when it still is that
+ * reference, so that a later pass doesn't follow it.
+ * @public
+ */
+export const markCircularReplacement = <T>(replacement: T, circularURI?: string): T => {
+  if (circularURI === undefined || !isElement(replacement)) return replacement;
+
+  let replacementURI: unknown;
+  if (isRefElement(replacement)) {
+    replacementURI = toValue(replacement);
+  } else if (isObjectElement(replacement)) {
+    replacementURI = toValue(replacement.get('$ref'));
+  }
+
+  if (replacementURI === circularURI) {
+    markFinalReference(replacement, 'circular');
+  }
+
+  return replacement;
 };

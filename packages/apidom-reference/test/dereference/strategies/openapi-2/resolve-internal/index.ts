@@ -1,9 +1,10 @@
 import { assert } from 'chai';
-import { mediaTypes } from '@swagger-api/apidom-ns-openapi-2';
+import { mediaTypes, JSONReferenceElement } from '@swagger-api/apidom-ns-openapi-2';
 
 import {
   specifyResolveInternal,
   specifyResolveInternalEntryScope,
+  specifyResolveInternalReplacement,
   dereferenceDocuments,
   assertLocalRefsResolve,
 } from '../../../resolve-internal.ts';
@@ -24,6 +25,10 @@ describe('dereference', function () {
         };
 
         specifyResolveInternal(options);
+        specifyResolveInternalReplacement({
+          ...options,
+          createReference: ($ref) => new JSONReferenceElement({ $ref }),
+        });
 
         context('and internalScope is entry', function () {
           specifyResolveInternalEntryScope({ ...options, strategy: 'openapi-2' });

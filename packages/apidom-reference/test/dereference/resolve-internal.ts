@@ -9,9 +9,10 @@ export type Documents = Record<string, unknown>;
 
 export interface DereferenceDocumentsOptions {
   readonly mediaType: string;
-  readonly circular?: 'ignore' | 'replace';
+  readonly circular?: 'ignore' | 'replace' | 'error';
   readonly internal?: boolean;
   readonly strategyOpts?: Record<string, unknown>;
+  readonly circularReplacer?: (refElement: RefElement) => unknown;
 }
 
 const toOptions = (
@@ -21,6 +22,8 @@ const toOptions = (
     circular = 'ignore',
     internal = false,
     strategyOpts = {},
+    circularReplacer = (refElement: RefElement) =>
+      new ObjectElement({ $ref: toValue(refElement.meta.get('$ref')) }),
   }: DereferenceDocumentsOptions,
 ): any => {
   const memoryResolver: any = {
@@ -36,8 +39,7 @@ const toOptions = (
     dereference: {
       circular,
       strategyOpts,
-      circularReplacer: (refElement: RefElement) =>
-        new ObjectElement({ $ref: toValue(refElement.meta.get('$ref')) }),
+      circularReplacer,
     },
   };
 };
@@ -102,6 +104,8 @@ export interface SpecifyResolveInternalOptions {
   readonly document: (schemas: Record<string, unknown>) => unknown;
   /** JSON Pointer tokens leading to the named schemas, e.g. `['components', 'schemas']`. */
   readonly location: string[];
+  /** Whether cycles back into the entry document are written as absolute URIs. */
+  readonly absoluteEntryReferences?: boolean;
 }
 
 /**
@@ -111,6 +115,7 @@ export const specifyResolveInternal = ({
   mediaType,
   document,
   location,
+  absoluteEntryReferences = false,
 }: SpecifyResolveInternalOptions) => {
   const ref = (name: string, file = '') => ({ $ref: `${file}#/${location.join('/')}/${name}` });
   const object = (properties: Record<string, unknown>) => ({ type: 'object', properties });
@@ -226,7 +231,27 @@ export const specifyResolveInternal = ({
           circular,
         );
 
-        assert.deepEqual(actual, { A: object({ back: ref('A') }) });
+        const entry = absoluteEntryReferences ? `${baseURI}root.json` : '';
+
+        assert.deepEqual(actual, { A: object({ back: ref('A', entry) }) });
+      });
+
+      specify('should point a cycle through nested directories at its document', async function () {
+        const documents = (root: Record<string, unknown>) => ({
+          'root.json': document(root),
+          'nested/b.json': document({ B: object({ d: ref('D', './c/d.json') }) }),
+          'nested/c/d.json': document({ D: object({ b: ref('B', '../b.json') }) }),
+        });
+
+        // the cycle is closed by `./c/d.json` first, then by `../b.json`
+        const down = await run(documents({ Down: ref('D', './nested/c/d.json') }), circular);
+        const up = await run(documents({ Up: ref('B', './nested/b.json') }), circular);
+
+        assert.deepEqual(
+          down.Down,
+          object({ b: object({ d: ref('D', `${baseURI}nested/c/d.json`) }) }),
+        );
+        assert.deepEqual(up.Up, object({ d: object({ b: ref('B', `${baseURI}nested/b.json`) }) }));
       });
     });
   });
@@ -574,5 +599,158 @@ export const specifyResolveInternalIdentifiers = ({
       WithAnchor: { properties: { tag: { $anchor: 'tag', type: 'string' } } },
       Local: { $ref: '#tag' },
     });
+  });
+
+  specify('should keep a cycle back into the entry document under an $id', async function () {
+    const $id = 'https://example.test/alias';
+    const actual = await run({
+      'root.json': document({ Imported: { $id, ...ref('Node', './ext.json') } }),
+      'ext.json': document({
+        Node: { type: 'object', properties: { back: ref('Imported', './root.json') } },
+      }),
+    });
+
+    assert.deepEqual(actual.Imported, {
+      $id,
+      type: 'object',
+      properties: { back: ref('Imported', `${baseURI}root.json`) },
+    });
+  });
+
+  specify(
+    'should keep a cycle resolvable when the schema is reused under an $id',
+    async function () {
+      const $id = 'https://example.test/alias/schema';
+      const actual = await run({
+        'root.json': document({
+          Plain: ref('Node', './ext.json'),
+          Aliased: { $id, ...ref('Node', '../ext.json') },
+        }),
+        'ext.json': document({
+          Node: { type: 'object', properties: { back: ref('Plain', './root.json') } },
+        }),
+      });
+      const back = ref('Plain', `${baseURI}root.json`);
+
+      assert.deepEqual(actual.Plain.properties.back, back);
+      assert.deepEqual(actual.Aliased.properties.back, back);
+    },
+  );
+
+  specify('should keep a cycle back into the entry document below an $id', async function () {
+    const $id = 'https://example.test/alias';
+    const actual = await run({
+      'root.json': document({
+        Imported: { $id, properties: { node: ref('Node', './ext.json') } },
+      }),
+      'ext.json': document({
+        Node: { type: 'object', properties: { back: ref('Imported', './root.json') } },
+      }),
+    });
+
+    assert.deepEqual(actual.Imported.properties.node, {
+      type: 'object',
+      properties: { back: ref('Imported', `${baseURI}root.json`) },
+    });
+  });
+};
+
+/**
+ * Behavior of `resolve.internal: false` for Example Objects, shared by the OpenAPI 3.x strategies.
+ */
+export const specifyResolveInternalExamples = ({
+  mediaType,
+  openapi,
+}: {
+  readonly mediaType: string;
+  readonly openapi: string;
+}) => {
+  const document = (components: Record<string, unknown>) => ({
+    openapi,
+    info: { title: 't', version: '1' },
+    components,
+  });
+  const response = (example: unknown) => ({
+    description: 'ok',
+    content: { 'application/json': { examples: { example } } },
+  });
+  const documents = () => ({
+    'root.json': document({
+      responses: { External: { $ref: './ext.json#/components/responses/Response' } },
+    }),
+    'ext.json': document({ responses: { Response: response({ externalValue: '#' }) } }),
+  });
+  const rewritten = { externalValue: `${baseURI}ext.json#` };
+
+  specify('should point a self-referencing externalValue at its document', async function () {
+    const actual = await dereferenceDocuments(documents(), { mediaType });
+
+    assert.deepEqual(actual.components.responses.External, response(rewritten));
+  });
+
+  specify('should keep it rewritten in a later pass', async function () {
+    const [first, again] = await dereferenceDocumentsTwice(
+      documents(),
+      { mediaType },
+      { internal: true },
+    );
+
+    assert.deepEqual(again, first);
+  });
+
+  specify(
+    'should throw on a self-referencing externalValue when circular is error',
+    async function () {
+      try {
+        await dereferenceDocuments(documents(), { mediaType, circular: 'error' });
+        assert.fail('should throw DereferenceError');
+      } catch (error: any) {
+        assert.strictEqual(error.cause.cause.message, 'Circular reference detected');
+      }
+    },
+  );
+
+  specify('should pass a self-referencing externalValue to circularReplacer', async function () {
+    const actual = await dereferenceDocuments(documents(), { mediaType, circular: 'replace' });
+
+    assert.deepEqual(
+      actual.components.responses.External,
+      response({ $ref: `${baseURI}ext.json#` }),
+    );
+  });
+};
+
+/**
+ * A reference returned by `circularReplacer` is not followed by a later pass.
+ */
+export const specifyResolveInternalReplacement = ({
+  mediaType,
+  document,
+  location,
+  createReference,
+}: SpecifyResolveInternalOptions & { readonly createReference: ($ref: string) => unknown }) => {
+  const ref = (file = '') => ({ $ref: `${file}#/${location.join('/')}/Node` });
+
+  [false, true].forEach((internal) => {
+    specify(
+      `should not follow a replacement in a later pass with internal ${internal}`,
+      async function () {
+        const [first, again] = await dereferenceDocumentsTwice(
+          {
+            'root.json': document({ External: ref('./ext.json') }),
+            'ext.json': document({ Node: { type: 'object', properties: { next: ref() } } }),
+          },
+          {
+            mediaType,
+            circular: 'replace',
+            circularReplacer: (refElement: RefElement) =>
+              createReference(toValue(refElement.meta.get('$ref')) as string),
+          },
+          { internal },
+        );
+
+        assert.deepEqual(again, first);
+      },
+    );
   });
 };

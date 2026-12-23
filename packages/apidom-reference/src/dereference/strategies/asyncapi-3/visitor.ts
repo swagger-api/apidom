@@ -35,6 +35,7 @@ import {
   AncestorLineage,
   isEntryDocument,
   toCircularReferenceURI,
+  markCircularReplacement,
   markFinalReference,
   isFinalReference,
 } from '../../util.ts';
@@ -469,7 +470,11 @@ class AsyncAPI3DereferenceVisitor {
 
       const circularURI = this.options.resolve.internal
         ? undefined
-        : toCircularReferenceURI(this.reference, reference, $refBaseURI);
+        : toCircularReferenceURI(
+            this.reference,
+            reference,
+            url.resolve(this.reference.uri, toValue(referencingElement.$ref)),
+          );
 
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {
@@ -480,7 +485,7 @@ class AsyncAPI3DereferenceVisitor {
         const replacer =
           this.options.dereference.strategyOpts['asyncapi-3']?.circularReplacer ??
           this.options.dereference.circularReplacer;
-        const replacement = replacer(refElement);
+        const replacement = markCircularReplacement(replacer(refElement), circularURI);
 
         link.replaceWith(replacement, mutationReplacer);
 

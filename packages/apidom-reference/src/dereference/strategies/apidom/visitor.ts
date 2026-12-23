@@ -20,6 +20,7 @@ import * as url from '../../../util/url.ts';
 import {
   isEntryDocument,
   toCircularReferenceURI,
+  markCircularReplacement,
   markFinalReference,
   isFinalReference,
 } from '../../util.ts';
@@ -188,16 +189,68 @@ class ApiDOMDereferenceVisitor {
       return this.handleDereferenceError(error, refElement);
     }
 
+    /**
+     * When path is used, it references the given property of the referenced element. It is selected
+     * before detecting cycles, as the reference is circular only if that property contains it.
+     */
+    const referencedElementPath: string = toValue(refElement.path);
+    let selectedItems: Element[] = [];
+    const targetElement = referencedElement;
+    if (referencedElementPath !== 'element' && isElement(referencedElement)) {
+      const property = (referencedElement as any)[referencedElementPath];
+      // `content` may hold an array, whose items stay the same while the wrapping element doesn't
+      selectedItems = Array.isArray(property) ? property : [];
+      referencedElement = refract(property);
+    }
+
     const lineage = new Set<Element>([
       ...this.ancestors,
       ...[...ancestors, parent].filter(isElement),
     ]);
 
     // a circular reference reaching outside the entry document is left in place, but rewritten
-    if (!this.options.resolve.internal && lineage.has(referencedElement)) {
-      const circularURI = toCircularReferenceURI(this.reference, reference, refBaseURI);
+    if (
+      !this.options.resolve.internal &&
+      [referencedElement as Element, ...selectedItems].some(
+        (element) => element === refElement || lineage.has(element),
+      )
+    ) {
+      const circularURI = toCircularReferenceURI(
+        this.reference,
+        reference,
+        url.resolve(this.reference.uri, refNormalizedURI),
+      );
 
       if (circularURI !== undefined) {
+        reference.refSet!.circular = true;
+
+        if (this.options.dereference.circular === 'error') {
+          const error = new ApiDOMError('Circular reference detected');
+          return this.handleDereferenceError(error, refElement);
+        }
+
+        if (this.options.dereference.circular === 'replace') {
+          const circularRefElement = new RefElement((targetElement as Element).id, {
+            type: 'element',
+            uri: reference.uri,
+            $ref: circularURI,
+          });
+          circularRefElement.path = referencedElementPath;
+          markFinalReference(circularRefElement, 'circular');
+          const replacer =
+            this.options.dereference.strategyOpts.apidom?.circularReplacer ??
+            this.options.dereference.circularReplacer;
+          const replacement = markCircularReplacement(replacer(circularRefElement), circularURI);
+
+          if (isMemberElement(parent)) {
+            parent.value = replacement; // eslint-disable-line no-param-reassign
+          } else if (Array.isArray(parent)) {
+            parent[key] = replacement; // eslint-disable-line no-param-reassign
+          }
+
+          return !parent ? replacement : false;
+        }
+
         // rewritten in place, as the RefElement itself stays in the result
         // @ts-ignore
         refElement.content = circularURI; // eslint-disable-line no-param-reassign
@@ -220,15 +273,13 @@ class ApiDOMDereferenceVisitor {
         options: this.options,
         ancestors: lineage,
       });
-      referencedElement = await visitAsync(referencedElement, visitor);
-    }
-
-    /**
-     * When path is used, it references the given property of the referenced element
-     */
-    const referencedElementPath: string = toValue(refElement.path);
-    if (referencedElementPath !== 'element' && isElement(referencedElement)) {
-      referencedElement = refract(referencedElement[referencedElementPath]);
+      if (referencedElementPath === 'content') {
+        // traversed through its holder, as the kind of the holder matters for transclusion
+        await visitAsync(targetElement, visitor);
+        referencedElement = refract((targetElement as any).content);
+      } else {
+        referencedElement = await visitAsync(referencedElement, visitor);
+      }
     }
 
     /**

@@ -1,7 +1,8 @@
-import { mediaTypes } from '@swagger-api/apidom-ns-json-schema-2020-12';
+import { mediaTypes, JSONSchemaElement } from '@swagger-api/apidom-ns-json-schema-2020-12';
 
 import {
   specifyResolveInternal,
+  specifyResolveInternalReplacement,
   specifyResolveInternalIdentifiers,
 } from '../../../resolve-internal.ts';
 
@@ -16,9 +17,14 @@ describe('dereference', function () {
             $defs,
           }),
           location: ['$defs'],
+          absoluteEntryReferences: true,
         };
 
         specifyResolveInternal(options);
+        specifyResolveInternalReplacement({
+          ...options,
+          createReference: ($ref) => new JSONSchemaElement({ $ref }),
+        });
         specifyResolveInternalIdentifiers(options);
       });
     });

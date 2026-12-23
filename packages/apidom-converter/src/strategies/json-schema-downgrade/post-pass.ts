@@ -282,7 +282,7 @@ const postPass = (
     options.entryURI,
     (element) => {
       checkInternalRefs(element, api, warnings, profile);
-      checkCircularRef(element, warnings);
+      if (options.circular === 'ignore') checkCircularRef(element, warnings);
       unmarkStash(element);
       element.meta.remove(SOURCE_META);
       element.meta.remove(REF_SPLIT_META);

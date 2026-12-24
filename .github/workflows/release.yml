@@ -54,7 +54,6 @@ jobs:
           npx lerna version --no-private --yes --force-publish
         env:
           GH_TOKEN: ${{ secrets.SWAGGER_BOT_GITHUB_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - name: Publish monorepo npm packages
         # Provenance signing can fail with TLOG_CREATE_ENTRY_ERROR (409). When Rekor takes longer
         # than sigstore's default 5s timeout to respond, sigstore sends the same entry again and
@@ -73,8 +72,6 @@ jobs:
           sed -i 's/"provenance": true/"provenance": false/' packages/*/package.json
           git commit -am "chore: disable provenance for fallback publish"
           npx lerna publish from-package --no-private --yes --concurrency 1
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   sync-lockfile:
     name: Sync lockfile

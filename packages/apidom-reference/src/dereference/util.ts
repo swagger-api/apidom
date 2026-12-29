@@ -1,4 +1,14 @@
-import { Element, isElement } from '@swagger-api/apidom-core';
+import {
+  Element,
+  isElement,
+  isObjectElement,
+  isRefElement,
+  toValue,
+} from '@swagger-api/apidom-core';
+
+import * as url from '../util/url.ts';
+import type Reference from '../Reference.ts';
+import type { ReferenceOptions } from '../options/index.ts';
 
 /**
  * @public
@@ -27,3 +37,83 @@ export class AncestorLineage<T extends Element> extends Array<Set<T>> {
     return undefined;
   }
 }
+
+/**
+ * Whether the reference is the entry document of its reference set.
+ * @public
+ */
+export const isEntryDocument = (reference: Reference): boolean =>
+  url.stripHash(reference.uri) === url.stripHash(reference.refSet!.rootRef!.uri);
+
+/**
+ * With `resolve.internal: false`, a circular reference which starts or ends outside the entry
+ * document cannot be inlined, nor kept as written: it would dangle in the result. Returns the
+ * URI to write in its place, or `undefined` when the reference needs no rewriting.
+ *
+ * The URI is absolute, unless the target is in the entry document, in which case the fragment is
+ * enough. With `keepAbsolute` it is absolute even then. Schema Objects need that: they are copied
+ * between places, and a fragment would be resolved against the `$id` of the place.
+ * @public
+ */
+export const toCircularReferenceURI = (
+  current: Reference,
+  target: Reference,
+  targetURI: string,
+  keepAbsolute = false,
+): string | undefined => {
+  if (isEntryDocument(current) && isEntryDocument(target)) return undefined;
+
+  const isEntryTarget = url.stripHash(targetURI) === url.stripHash(current.refSet!.rootRef!.uri);
+
+  return isEntryTarget && !keepAbsolute ? url.getHash(targetURI) : targetURI;
+};
+
+/**
+ * Why `resolve.internal: false` leaves a reference in the result: `kept` as written, or a
+ * `circular` one, rewritten.
+ * @public
+ */
+export type FinalReferenceReason = 'kept' | 'circular';
+
+/**
+ * Marks a reference which `resolve.internal: false` leaves in the result. Resolving it again,
+ * possibly against another document, would give a wrong or circular result. Copies of the element
+ * keep the mark in `meta`.
+ * @public
+ */
+export const markFinalReference = (element: Element, reason: FinalReferenceReason): void => {
+  element.setMetaProperty('ref-final', reason);
+};
+
+/**
+ * Whether a marked reference has to stay as it is. A `kept` one is resolved by a later pass with
+ * `resolve.internal: true`; a `circular` one never, as that would make the result circular.
+ * @public
+ */
+export const isFinalReference = (element: Element, options: ReferenceOptions): boolean => {
+  const reason = element.meta.get('ref-final');
+
+  return reason !== undefined && (!options.resolve.internal || toValue(reason) === 'circular');
+};
+
+/**
+ * Marks what `circularReplacer` returned for a rewritten circular reference, when it still is that
+ * reference, so that a later pass doesn't follow it.
+ * @public
+ */
+export const markCircularReplacement = <T>(replacement: T, circularURI?: string): T => {
+  if (circularURI === undefined || !isElement(replacement)) return replacement;
+
+  let replacementURI: unknown;
+  if (isRefElement(replacement)) {
+    replacementURI = toValue(replacement);
+  } else if (isObjectElement(replacement)) {
+    replacementURI = toValue(replacement.get('$ref'));
+  }
+
+  if (replacementURI === circularURI) {
+    markFinalReference(replacement, 'circular');
+  }
+
+  return replacement;
+};

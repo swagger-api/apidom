@@ -17,6 +17,13 @@ import { URIFragmentIdentifier } from '@swagger-api/apidom-json-pointer/modern';
 
 import MaximumResolveDepthError from '../../../errors/MaximumResolveDepthError.ts';
 import * as url from '../../../util/url.ts';
+import {
+  isEntryDocument,
+  toCircularReferenceURI,
+  markCircularReplacement,
+  markFinalReference,
+  isFinalReference,
+} from '../../util.ts';
 import parse from '../../../parse/index.ts';
 import Reference from '../../../Reference.ts';
 import ReferenceSet from '../../../ReferenceSet.ts';
@@ -43,6 +50,7 @@ const visitAsync = visit[Symbol.for('nodejs.util.promisify.custom')];
 export interface ApiDOMDereferenceVisitorOptions {
   readonly reference: Reference;
   readonly options: ReferenceOptions;
+  readonly ancestors?: Set<Element>;
 }
 
 /**
@@ -53,9 +61,15 @@ class ApiDOMDereferenceVisitor {
 
   protected readonly options: ReferenceOptions;
 
-  constructor({ reference, options }: ApiDOMDereferenceVisitorOptions) {
+  /**
+   * Elements being traversed by the outer visitors, used to detect circular references.
+   */
+  protected readonly ancestors: Set<Element>;
+
+  constructor({ reference, options, ancestors = new Set() }: ApiDOMDereferenceVisitorOptions) {
     this.reference = reference;
     this.options = options;
+    this.ancestors = ancestors;
   }
 
   protected handleDereferenceError(error: unknown, refEl: Element) {
@@ -119,6 +133,11 @@ class ApiDOMDereferenceVisitor {
     path: (string | number)[],
     ancestors: [Element | Element[]],
   ) {
+    // a reference left by `resolve.internal: false` stays as it is
+    if (isFinalReference(refElement, this.options)) {
+      return false;
+    }
+
     const refURI = toValue(refElement);
     const refNormalizedURI = refURI.includes('#') ? refURI : `#${refURI}`;
     const retrievalURI = this.toBaseURI(refNormalizedURI);
@@ -126,7 +145,8 @@ class ApiDOMDereferenceVisitor {
     const isExternalReference = !isInternalReference;
 
     // ignore resolving internal RefElements
-    if (!this.options.resolve.internal && isInternalReference) {
+    if (!this.options.resolve.internal && isInternalReference && isEntryDocument(this.reference)) {
+      markFinalReference(refElement, 'kept');
       // skip traversing this ref element
       return false;
     }
@@ -169,18 +189,97 @@ class ApiDOMDereferenceVisitor {
       return this.handleDereferenceError(error, refElement);
     }
 
-    if (isExternalReference) {
-      // dive deep into the fragment
-      const visitor = new ApiDOMDereferenceVisitor({ reference, options: this.options });
-      referencedElement = await visitAsync(referencedElement, visitor);
+    /**
+     * When path is used, it references the given property of the referenced element. It is selected
+     * before detecting cycles, as the reference is circular only if that property contains it.
+     */
+    const referencedElementPath: string = toValue(refElement.path);
+    let selectedItems: Element[] = [];
+    const targetElement = referencedElement;
+    if (referencedElementPath !== 'element' && isElement(referencedElement)) {
+      const property = (referencedElement as any)[referencedElementPath];
+      // `content` may hold an array, whose items stay the same while the wrapping element doesn't
+      selectedItems = Array.isArray(property) ? property : [];
+      referencedElement = refract(property);
+    }
+
+    const lineage = new Set<Element>([
+      ...this.ancestors,
+      ...[...ancestors, parent].filter(isElement),
+    ]);
+
+    // a circular reference reaching outside the entry document is left in place, but rewritten
+    if (
+      !this.options.resolve.internal &&
+      [referencedElement as Element, ...selectedItems].some(
+        (element) => element === refElement || lineage.has(element),
+      )
+    ) {
+      const circularURI = toCircularReferenceURI(
+        this.reference,
+        reference,
+        url.resolve(this.reference.uri, refNormalizedURI),
+      );
+
+      if (circularURI !== undefined) {
+        reference.refSet!.circular = true;
+
+        if (this.options.dereference.circular === 'error') {
+          const error = new ApiDOMError('Circular reference detected');
+          return this.handleDereferenceError(error, refElement);
+        }
+
+        if (this.options.dereference.circular === 'replace') {
+          const circularRefElement = new RefElement((targetElement as Element).id, {
+            type: 'element',
+            uri: reference.uri,
+            $ref: circularURI,
+          });
+          circularRefElement.path = referencedElementPath;
+          markFinalReference(circularRefElement, 'circular');
+          const replacer =
+            this.options.dereference.strategyOpts.apidom?.circularReplacer ??
+            this.options.dereference.circularReplacer;
+          const replacement = markCircularReplacement(replacer(circularRefElement), circularURI);
+
+          if (isMemberElement(parent)) {
+            parent.value = replacement; // eslint-disable-line no-param-reassign
+          } else if (Array.isArray(parent)) {
+            parent[key] = replacement; // eslint-disable-line no-param-reassign
+          }
+
+          return !parent ? replacement : false;
+        }
+
+        // rewritten in place, as the RefElement itself stays in the result
+        // @ts-ignore
+        refElement.content = circularURI; // eslint-disable-line no-param-reassign
+        markFinalReference(refElement, 'circular');
+        return false;
+      }
     }
 
     /**
-     * When path is used, it references the given property of the referenced element
+     * With `resolve.internal: false`, references internal to an imported document are resolved,
+     * so the fragments of that document have to be traversed as well.
      */
-    const referencedElementPath: string = toValue(refElement.path);
-    if (referencedElementPath !== 'element' && isElement(referencedElement)) {
-      referencedElement = refract(referencedElement[referencedElementPath]);
+    if (
+      isExternalReference ||
+      (!this.options.resolve.internal && !isEntryDocument(this.reference))
+    ) {
+      // dive deep into the fragment
+      const visitor = new ApiDOMDereferenceVisitor({
+        reference,
+        options: this.options,
+        ancestors: lineage,
+      });
+      if (referencedElementPath === 'content') {
+        // traversed through its holder, as the kind of the holder matters for transclusion
+        await visitAsync(targetElement, visitor);
+        referencedElement = refract((targetElement as any).content);
+      } else {
+        referencedElement = await visitAsync(referencedElement, visitor);
+      }
     }
 
     /**

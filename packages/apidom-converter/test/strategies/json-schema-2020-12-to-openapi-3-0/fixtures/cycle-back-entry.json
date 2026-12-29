@@ -1,0 +1,15 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Cycle",
+    "version": "1.0.0"
+  },
+  "paths": {},
+  "components": {
+    "schemas": {
+      "Root": {
+        "$ref": "./cycle-back.json#/Node"
+      }
+    }
+  }
+}

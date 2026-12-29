@@ -38,7 +38,14 @@ import ReferenceSet from '../../../ReferenceSet.ts';
 import File from '../../../File.ts';
 import Resolver from '../../../resolve/resolvers/Resolver.ts';
 import { resolveSchema$refField, maybeRefractToSchemaElement } from './util.ts';
-import { AncestorLineage } from '../../util.ts';
+import {
+  AncestorLineage,
+  isEntryDocument,
+  toCircularReferenceURI,
+  markCircularReplacement,
+  markFinalReference,
+  isFinalReference,
+} from '../../util.ts';
 import EvaluationJsonSchemaUriError from '../../../errors/EvaluationJsonSchemaUriError.ts';
 import type { ReferenceOptions } from '../../../options/index.ts';
 
@@ -259,6 +266,19 @@ class JSONSchema2020_12DereferenceVisitor {
     };
   }
 
+  /**
+   * Whether a reference is left unresolved because of `resolve.internal: false`: only when both
+   * the document containing it and its target are the entry document. Such a reference is marked,
+   * so that it stays unresolved wherever its copies end up.
+   */
+  protected keepReference(element: Element, isInternalReference: boolean): boolean {
+    if (this.options.resolve.internal || !isInternalReference) return false;
+    if (!isEntryDocument(this.reference)) return false;
+
+    markFinalReference(element, 'kept');
+    return true;
+  }
+
   protected toBaseURI(uri: string): string {
     return url.resolve(this.reference.uri, url.sanitize(url.stripHash(uri)));
   }
@@ -340,6 +360,11 @@ class JSONSchema2020_12DereferenceVisitor {
       return false;
     }
 
+    // a reference left by `resolve.internal: false` stays as it is
+    if (isFinalReference(referencingElement, this.options)) {
+      return undefined;
+    }
+
     const [ancestorsLineage, directAncestors] = this.toAncestorLineage([...ancestors, parent]);
 
     // compute baseURI using rules around $id and $ref keywords
@@ -376,7 +401,7 @@ class JSONSchema2020_12DereferenceVisitor {
         referencedElement.id = identityManager.identify(referencedElement);
 
         // ignore resolving internal schemas
-        if (!this.options.resolve.internal && isInternalReference) {
+        if (this.keepReference(referencingElement, isInternalReference)) {
           // skip traversing this schema element but traverse all it's child elements
           return undefined;
         }
@@ -392,7 +417,7 @@ class JSONSchema2020_12DereferenceVisitor {
         isExternalReference = !isInternalReference;
 
         // ignore resolving internal schemas
-        if (!this.options.resolve.internal && isInternalReference) {
+        if (this.keepReference(referencingElement, isInternalReference)) {
           // skip traversing this schema element but traverse all it's child elements
           return undefined;
         }
@@ -421,7 +446,7 @@ class JSONSchema2020_12DereferenceVisitor {
           isExternalReference = !isInternalReference;
 
           // ignore resolving internal schemas
-          if (!this.options.resolve.internal && isInternalReference) {
+          if (this.keepReference(referencingElement, isInternalReference)) {
             // skip traversing this schema element but traverse all it's child elements
             return undefined;
           }
@@ -463,7 +488,7 @@ class JSONSchema2020_12DereferenceVisitor {
           isExternalReference = !isInternalReference;
 
           // ignore resolving internal schemas
-          if (!this.options.resolve.internal && isInternalReference) {
+          if (this.keepReference(referencingElement, isInternalReference)) {
             // skip traversing this schema element but traverse all it's child elements
             return undefined;
           }
@@ -543,20 +568,37 @@ class JSONSchema2020_12DereferenceVisitor {
         });
       }
 
+      const circularURI = this.options.resolve.internal
+        ? undefined
+        : toCircularReferenceURI(
+            this.reference,
+            reference,
+            $refBaseURI,
+            true, // the schema can be copied under an `$id`, where a fragment would not resolve
+          );
+
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {
           type: 'json-schema',
           uri: reference.uri,
-          $ref: toValue(referencingElement.$ref),
+          $ref: circularURI ?? toValue(referencingElement.$ref),
         });
         const replacer =
           this.options.dereference.strategyOpts['json-schema-2020-12']?.circularReplacer ??
           this.options.dereference.circularReplacer;
-        const replacement = replacer(refElement);
+        const replacement = markCircularReplacement(replacer(refElement), circularURI);
 
         link.replaceWith(replacement, mutationReplacer);
 
         return !parent ? replacement : false;
+      }
+
+      // leave the circular reference in place, pointing where it can still be resolved
+      if (circularURI !== undefined) {
+        referencingElement.set('$ref', circularURI);
+        markFinalReference(referencingElement, 'circular');
+        this.indirections.pop();
+        return undefined;
       }
     }
 
@@ -666,6 +708,9 @@ class JSONSchema2020_12DereferenceVisitor {
         mergedElement.content.push(item);
       });
       mergedElement.remove('$ref');
+      if (isFinalReference(referencedElement, this.options)) {
+        mergedElement.set('$ref', toValue(referencedElement.get('$ref')));
+      }
       if (isParseResultRoot && !mergedElement.classes.includes('result')) {
         mergedElement.classes.push('result');
       }

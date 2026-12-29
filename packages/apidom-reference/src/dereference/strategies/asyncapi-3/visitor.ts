@@ -3,6 +3,7 @@ import {
   isElement,
   isMemberElement,
   isPrimitiveElement,
+  isObjectElement,
   IdentityManager,
   cloneDeep,
   cloneShallow,
@@ -30,7 +31,14 @@ import {
 
 import MaximumDereferenceDepthError from '../../../errors/MaximumDereferenceDepthError.ts';
 import MaximumResolveDepthError from '../../../errors/MaximumResolveDepthError.ts';
-import { AncestorLineage } from '../../util.ts';
+import {
+  AncestorLineage,
+  isEntryDocument,
+  toCircularReferenceURI,
+  markCircularReplacement,
+  markFinalReference,
+  isFinalReference,
+} from '../../util.ts';
 import * as url from '../../../util/url.ts';
 import parse from '../../../parse/index.ts';
 import Reference from '../../../Reference.ts';
@@ -234,6 +242,19 @@ class AsyncAPI3DereferenceVisitor {
     };
   }
 
+  /**
+   * Whether a reference is left unresolved because of `resolve.internal: false`: only when both
+   * the document containing it and its target are the entry document. Such a reference is marked,
+   * so that it stays unresolved wherever its copies end up.
+   */
+  protected keepReference(element: Element, isInternalReference: boolean): boolean {
+    if (this.options.resolve.internal || !isInternalReference) return false;
+    if (!isEntryDocument(this.reference)) return false;
+
+    markFinalReference(element, 'kept');
+    return true;
+  }
+
   protected toBaseURI(uri: string): string {
     return url.resolve(this.reference.uri, url.sanitize(url.stripHash(uri)));
   }
@@ -321,6 +342,11 @@ class AsyncAPI3DereferenceVisitor {
       return false;
     }
 
+    // a reference left by `resolve.internal: false` stays as it is
+    if (isFinalReference(referencingElement, this.options)) {
+      return false;
+    }
+
     const [ancestorsLineage, directAncestors] = this.toAncestorLineage([...ancestors, parent]);
 
     const retrievalURI = this.toBaseURI(toValue(referencingElement.$ref));
@@ -328,7 +354,7 @@ class AsyncAPI3DereferenceVisitor {
     const isExternalReference = !isInternalReference;
 
     // ignore resolving internal Reference Objects
-    if (!this.options.resolve.internal && isInternalReference) {
+    if (this.keepReference(referencingElement, isInternalReference)) {
       // skip traversing this reference and all it's child elements
       return false;
     }
@@ -374,7 +400,22 @@ class AsyncAPI3DereferenceVisitor {
      * Applying semantics to a referenced element if semantics are missing.
      */
     if (isPrimitiveElement(referencedElement)) {
-      const referencedElementType = toValue(referencingElement.meta.get('referenced-element'));
+      let referencedElementType = toValue(referencingElement.meta.get('referenced-element'));
+
+      // `payload` and `headers` of a message point at a schema, and have no element class
+      if (['ref-payload', 'ref-header'].includes(referencedElementType)) {
+        referencedElementType = 'schema';
+      }
+
+      // wherever a Schema Object is expected, a Multi Format Schema Object is allowed as well
+      if (
+        referencedElementType === 'schema' &&
+        isObjectElement(referencedElement) &&
+        referencedElement.hasKey('schemaFormat')
+      ) {
+        referencedElementType = 'multiFormatSchema';
+      }
+
       const cacheKey = `${referencedElementType}-${toValue(identityManager.identify(referencedElement))}`;
 
       if (this.refractCache.has(cacheKey)) {
@@ -427,20 +468,36 @@ class AsyncAPI3DereferenceVisitor {
         });
       }
 
+      const circularURI = this.options.resolve.internal
+        ? undefined
+        : toCircularReferenceURI(
+            this.reference,
+            reference,
+            url.resolve(this.reference.uri, toValue(referencingElement.$ref)),
+          );
+
       if (this.options.dereference.circular === 'replace') {
         const refElement = new RefElement(referencedElement.id, {
           type: 'reference',
           uri: reference.uri,
-          $ref: toValue(referencingElement.$ref),
+          $ref: circularURI ?? toValue(referencingElement.$ref),
         });
         const replacer =
           this.options.dereference.strategyOpts['asyncapi-3']?.circularReplacer ??
           this.options.dereference.circularReplacer;
-        const replacement = replacer(refElement);
+        const replacement = markCircularReplacement(replacer(refElement), circularURI);
 
         link.replaceWith(replacement, mutationReplacer);
 
         return !parent ? replacement : false;
+      }
+
+      // leave the circular reference in place, pointing where it can still be resolved
+      if (circularURI !== undefined) {
+        referencingElement.set('$ref', circularURI);
+        markFinalReference(referencingElement, 'circular');
+        this.indirections.pop();
+        return false;
       }
     }
 

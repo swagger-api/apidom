@@ -504,17 +504,20 @@ describe('dereference', function () {
           const entryFilePath = path.join(fixturePath, 'entry.json');
 
           context('and internalScope is not set', function () {
-            specify('should skip references internal to every document', async function () {
-              const actual = await dereference(entryFilePath, {
-                parse: { mediaType: mediaTypes.latest('json') },
-                resolve: { internal: false },
-              });
-              const expected = loadJsonFile(
-                path.join(fixturePath, 'dereferenced-document-scope.json'),
-              );
+            specify(
+              'should skip only references from and to the entry document',
+              async function () {
+                const actual = await dereference(entryFilePath, {
+                  parse: { mediaType: mediaTypes.latest('json') },
+                  resolve: { internal: false },
+                });
+                const expected = loadJsonFile(
+                  path.join(fixturePath, 'dereferenced-document-scope.json'),
+                );
 
-              assert.deepEqual(toValue(actual), expected);
-            });
+                assert.deepEqual(toValue(actual), expected);
+              },
+            );
           });
 
           context('and internalScope is entry', function () {

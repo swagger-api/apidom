@@ -5,6 +5,7 @@ import {
   specifyResolveInternalReplacement,
   specifyResolveInternalExamples,
   specifyResolveInternalPathItems,
+  specifyResolveInternalEntryScope,
   specifyResolveInternalReferenceObjects,
 } from '../../../resolve-internal.ts';
 
@@ -30,6 +31,10 @@ describe('dereference', function () {
         });
         specifyResolveInternalExamples({ mediaType: options.mediaType, openapi: '3.0.3' });
         specifyResolveInternalPathItems({ mediaType: options.mediaType, openapi: '3.0.3' });
+
+        context('and internalScope is entry', function () {
+          specifyResolveInternalEntryScope({ ...options, strategy: 'openapi-3-0' });
+        });
         specifyResolveInternalReferenceObjects({ mediaType: options.mediaType, openapi: '3.0.3' });
       });
     });

@@ -12,6 +12,7 @@ import {
   Reference,
   ReferenceSet,
   UnmatchedResolverError,
+  dereferenceApiDOM,
   parse,
 } from '@swagger-api/apidom-reference';
 
@@ -779,6 +780,48 @@ describe('converter', function () {
             const result: any = await convertFixture('cycle-entry.json');
 
             assert.include(warningCodes(result), 'circular-reference');
+          });
+
+          specify(
+            'should produce a serializable document under circular "ignore"',
+            async function () {
+              const result: any = await convertFixture('cycle-entry.json');
+              const serialized = JSON.parse(JSON.stringify(toValue(result.api)));
+
+              assert.include(
+                result.annotations.map((annotation: any) => toValue(annotation)),
+                `The reference "${path.join(fixtures, 'tree.json')}#/$defs/Node" is circular and points to the original document, which has not been converted`,
+              );
+              assert.deepEqual(serialized.components.schemas.Node.properties.children.items, {
+                $ref: `${path.join(fixtures, 'tree.json')}#/$defs/Node`,
+              });
+            },
+          );
+
+          [false, true].forEach((internal) => {
+            specify(
+              `should not expand the cycle in a later pass when internal is ${internal}`,
+              async function () {
+                const result: any = await convertFixture('cycle-entry.json');
+                const first = JSON.stringify(toValue(result.api));
+                const again = await dereferenceApiDOM(result.api, {
+                  parse: { mediaType: target },
+                  resolve: { baseURI: path.join(fixtures, 'cycle-entry.json'), internal },
+                  dereference: { strategyOpts: { 'openapi-3-0': { internalScope: 'entry' } } },
+                });
+
+                assert.strictEqual(JSON.stringify(toValue(again)), first);
+              },
+            );
+          });
+
+          specify('should point a cycle through the entry document at it', async function () {
+            const result: any = await convertFixture('cycle-back-entry.json');
+            const serialized = JSON.parse(JSON.stringify(toValue(result.api)));
+
+            assert.deepEqual(serialized.components.schemas.Root.properties.back, {
+              $ref: '#/components/schemas/Root',
+            });
           });
 
           specify('should throw ConvertError under circular "error"', async function () {

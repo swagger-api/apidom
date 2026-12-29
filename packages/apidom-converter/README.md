@@ -117,8 +117,9 @@ await convert('/home/user/openapi.yaml', {
 Circular references are handled by the `dereference.circular` option, with the same meaning and default as
 in [apidom-reference](https://github.com/swagger-api/apidom/tree/main/packages/apidom-reference):
 
-- `'ignore'` (default) - the cycle is kept in memory. The converted element cannot be serialized to JSON or YAML;
-  a `circular-reference` warning is reported.
+- `'ignore'` (default) - a circular reference into an external file is left as a `$ref` to that file, and a
+  `circular-reference` warning is reported for it. The referenced schema is **not** converted, and with file system
+  input the `$ref` holds a local path.
 - `'replace'` - every circular occurrence is replaced by the result of `dereference.circularReplacer`, for
   example a `$ref` to the original location.
 - `'error'` - the conversion fails with `ConvertError`.
@@ -233,7 +234,7 @@ report these codes:
 | `example-replaced` | A different `example` was replaced by the first entry of `examples`. |
 | `discriminator-inlined` | A schema used with `discriminator` came from an external file and was inlined. |
 | `discriminator-mapping-external` | OpenAPI 3.0 only: a `discriminator.mapping` target is external and was not converted. |
-| `circular-reference` | The converted document contains circular references (`dereference.circular: 'ignore'`). |
+| `circular-reference` | A circular `$ref` points to an external file, which is not converted (`dereference.circular: 'ignore'`). |
 | `unresolved-reference` | An internal `$ref` of the converted document does not resolve. |
 | `id-base-mismatch` | A relative `$ref` is resolved against its document's location, but its `$id` base would resolve it to another URI. |
 

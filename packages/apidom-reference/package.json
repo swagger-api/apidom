@@ -384,7 +384,7 @@
     "@swagger-api/apidom-error": "^1.16.0",
     "@types/ramda": "~0.30.0",
     "axios": "^1.23.0",
-    "minimatch": "^11.0.10",
+    "minimatch": "^11.0.25",
     "ramda": "~0.30.0",
     "ramda-adjunct": "^5.0.0"
   },

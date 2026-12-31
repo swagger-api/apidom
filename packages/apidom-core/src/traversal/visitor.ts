@@ -1,6 +1,5 @@
 import { Element } from 'minim';
-import { F as stubFalse, pipe } from 'ramda';
-import { isString } from 'ramda-adjunct';
+import { F as stubFalse } from 'ramda';
 import {
   visit as astVisit,
   BREAK,
@@ -67,7 +66,7 @@ export const cloneNode = <T>(node: T): T => {
 };
 
 // isNode :: Node -> Boolean
-export const isNode = pipe(getNodeType, isString);
+export const isNode = (element: Element): boolean => typeof getNodeType(element) === 'string';
 
 /**
  * @public

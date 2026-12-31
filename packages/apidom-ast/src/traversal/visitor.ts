@@ -144,9 +144,18 @@ export const mergeAll: MergeAllSync = ((
         },
       };
 
+      // the node type changes only when a visitor replaces the current node
+      let typeNode = currentNode;
+      let currentType = nodeTypeGetter(currentNode);
+
       for (let i = 0; i < visitors.length; i += 1) {
+        if (typeNode !== currentNode) {
+          typeNode = currentNode;
+          currentType = nodeTypeGetter(currentNode);
+        }
+
         if (skipping[i] === skipSymbol) {
-          const visitFn = visitFnGetter(visitors[i], nodeTypeGetter(currentNode), false);
+          const visitFn = visitFnGetter(visitors[i], currentType, false);
 
           if (typeof visitFn === 'function') {
             const result: any = visitFn.call(
@@ -198,9 +207,18 @@ export const mergeAll: MergeAllSync = ((
         },
       };
 
+      // the node type changes only when a visitor replaces the current node
+      let typeNode = currentNode;
+      let currentType = nodeTypeGetter(currentNode);
+
       for (let i = 0; i < visitors.length; i += 1) {
+        if (typeNode !== currentNode) {
+          typeNode = currentNode;
+          currentType = nodeTypeGetter(currentNode);
+        }
+
         if (skipping[i] === skipSymbol) {
-          const visitFn = visitFnGetter(visitors[i], nodeTypeGetter(currentNode), true);
+          const visitFn = visitFnGetter(visitors[i], currentType, true);
 
           if (typeof visitFn === 'function') {
             const result = visitFn.call(
